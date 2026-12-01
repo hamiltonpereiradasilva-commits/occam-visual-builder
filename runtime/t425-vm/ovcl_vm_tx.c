@@ -33,6 +33,9 @@ bool ovcl_vm_service_tx(t425_core_t *core)
                 return false;
         }
         if (t425_channel_dma_shift_05_tx_complete(shift, lane)) {
+            if (!channel_vbc_output_terminal_ack(&core->channel_vbc_state, lane,
+                                                 core->t425_channel_dma.tx[lane].count_reg))
+                return false;
             uint32_t channel = entry->architectural_channel;
             uint32_t generation = entry->operation_generation;
             if (t425_channel_dma_shift_05_try_abort(shift, T425_CHANNEL_DMA_TX, lane) !=

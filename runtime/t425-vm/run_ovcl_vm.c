@@ -2,10 +2,25 @@
 #include "ovcl_vm_tx.h"
 #include "t425_vm_exec.h"
 #include "t425_process.h"
+#include "t425_channel_compat_rx_adapter_07.h"
 
 #include <errno.h>
 #include <inttypes.h>
 #include <stdlib.h>
+
+typedef struct {
+    t425_channel_compat_input_t input;
+    t425_channel_compat_rx_adapter_07_t adapter;
+} ovcl_vm_rx_t;
+
+static bool initialize_rx(t425_core_t *core, ovcl_vm_rx_t *rx)
+{
+    static const uint8_t lanes[] = {0, 1, 2, 3};
+    t425_channel_compat_input_init(&rx->input);
+    return t425_channel_compat_rx_adapter_07_init(
+               &rx->adapter, core->phy, &rx->input, &core->channel_dma_memory) &&
+           t425_core_channel_compat_profile_08_enable(core, &rx->adapter, lanes);
+}
 
 static bool load_core(t425_core_t *core, const char *path)
 {
@@ -60,8 +75,11 @@ int main(int argc, char **argv)
     t425_vm_exec_t exec = {0};
     bool transport_ready = false;
     int status = 1;
-    if (!cores) {
+    ovcl_vm_rx_t *receivers = calloc(count, sizeof(*receivers));
+    if (!cores || !receivers) {
         fputs("cannot allocate VM cores\n", stderr);
+        free(cores);
+        free(receivers);
         return 1;
     }
 
@@ -104,6 +122,10 @@ int main(int argc, char **argv)
             fprintf(stderr, "invalid or unreadable RAM image for node %zu: %s\n", i, argv[i + 3]);
             goto cleanup;
         }
+        if (!initialize_rx(cores[i], &receivers[i])) {
+            fprintf(stderr, "cannot configure RX for node %zu\n", i);
+            goto cleanup;
+        }
     }
 
     status = 0;
@@ -140,5 +162,6 @@ cleanup:
     for (size_t i = 0; i < count; ++i)
         free(cores[i]);
     free(cores);
+    free(receivers);
     return status;
 }

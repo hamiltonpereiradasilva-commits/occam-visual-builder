@@ -123,10 +123,15 @@ O executor também atende transmissões DMA ativas por core. O teste
 `OVCL_VM_DMA_TX=PASS` cria pedidos simultâneos nas duas pontas, segura
 um pedido enquanto a porta de destino está ocupada e verifica que ambos
 os bytes chegam uma vez. O teste prepara os pedidos DMA pela API do
-core. Na tentativa com imagens contendo instruções `IN` e `OUT`,
-o receptor chegou a um pedido ativo e o transmissor ficou habilitado
-sem publicar o descritor DMA. A comunicação entre programas ainda
-depende de resolver essa etapa de admissão.
+core. O commit `90e4f63` passou no Mac com
+`OVCL_VM_DMA_TX=PASS` e `OVCL_VM_TRANSPORT=PASS`.
+
+O teste `OVCL_VM_PROGRAM_LINK=PASS` executa dois programas de RAM
+com instruções T425. O nó 0 envia `0x5A` com `OUT` no Link1 e
+registra `0x2A` em Areg para confirmar a retomada. O nó 1 recebe
+pelo Link2 com `IN` e lê o byte de sua memória com `LB`.
+O executor inicializa o adaptador de recepção por core e sinaliza
+a conclusão do DMA de saída ao escalonador.
 
 ## Pendências
 
