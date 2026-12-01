@@ -32,6 +32,17 @@ O controlador usa a configuração `.pgm` do projeto e o runtime aprovado
 da instalação local. Formulários que contêm topologia Transputer ainda não
 podem ser compilados ou executados por esse fluxo.
 
+### Validação nativa no Mac
+
+Com a instalação operacional em `~/occam-visual-builder`, rode
+`./tools/validate_occam_macos.command` a partir do checkout Git.
+O script usa uma cópia isolada do Hello em `~/Downloads`, verifica a
+identidade do runtime e a integridade da toolchain e executa Build e Run
+pela própria RAD/OVCL. O resultado esperado é `OVCL_OCCAM_NATIVE=PASS`.
+
+Para testar outra instalação ou outro projeto, passe a pasta da instalação
+e o caminho do arquivo `project.occam.json` como argumentos.
+
 ## Pendências
 
 - Integrar a topologia salva à execução no runtime.

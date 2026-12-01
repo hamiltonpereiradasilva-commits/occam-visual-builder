@@ -1,0 +1,114 @@
+"""Run the real Build and Run actions against a copy of a local OCCAM project."""
+
+import argparse
+from pathlib import Path
+import sys
+import time
+from unittest.mock import patch
+
+from PySide6.QtWidgets import QApplication
+
+from project.model import Project, RUNTIME, RUNTIME_SHA256, sha
+from rad.ui.ovcl_window import OVCLWindow
+
+
+def wait_for_operation(app, execution, action, stages, timeout, report, errors):
+    controller = execution.controller
+    previous_result = controller.last_result
+    errors.clear()
+    deadline = time.monotonic() + timeout
+
+    try:
+        action.trigger()
+        while controller.busy:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Tempo limite atingido em {action.text()}.")
+            app.processEvents()
+            time.sleep(0.05)
+    finally:
+        if controller.busy:
+            controller.stop()
+            controller.wait(timeout=15)
+        execution.poll()
+        report.write_text(execution.window.console.toPlainText(), encoding="utf-8")
+
+    result = controller.last_result
+    if result is previous_result or result is None:
+        detail = errors[-1] if errors else "operação não iniciada"
+        raise RuntimeError(f"{action.text()}: {detail}\nRelatório em {report}")
+    if result["status"] != "SUCCESS":
+        detail = result.get("error", result["status"])
+        path = result.get("directory", report)
+        raise RuntimeError(f"{action.text()}: {detail}\nRelatório em {path}")
+
+    actual = tuple(stage["stage"] for stage in result["stages"] if stage["success"])
+    if actual != stages:
+        raise RuntimeError(f"Etapas esperadas {stages}, obtidas {actual}.")
+    print(f"{action.text()}=PASS ({', '.join(actual)})", flush=True)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("report_dir", type=Path)
+    parser.add_argument("--build-timeout", type=float, default=1800)
+    parser.add_argument("--expect-stdout", default=None)
+    args = parser.parse_args()
+
+    try:
+        project = Project.open(args.project)
+        if not RUNTIME.is_file():
+            raise FileNotFoundError(f"Runtime ausente: {RUNTIME}")
+        actual_hash = sha(RUNTIME)
+        if actual_hash != RUNTIME_SHA256:
+            raise ValueError(
+                "O executável local difere do runtime aprovado no código.\n"
+                f"Esperado: {RUNTIME_SHA256}\nEncontrado: {actual_hash}"
+            )
+        args.report_dir.mkdir(parents=True, exist_ok=True)
+        report = args.report_dir / "rad-console.log"
+        copied = project.save_as(args.report_dir / "projeto")
+        copied.identity()
+
+        app = QApplication.instance() or QApplication([])
+        window = OVCLWindow()
+        execution = window.occam_execution
+
+        errors = []
+        execution.report_error = errors.append
+        with patch(
+            "rad.ui.occam_execution.QFileDialog.getOpenFileName",
+            return_value=(str(copied.path), ""),
+        ):
+            execution.open_action.trigger()
+        if execution.controller is None:
+            detail = errors[-1] if errors else "A interface não abriu o projeto."
+            raise RuntimeError(str(detail))
+        try:
+            print("Compilando pelo botão Build da RAD/OVCL…", flush=True)
+            wait_for_operation(
+                app, execution, execution.toolbar_actions["Build"],
+                ("OC", "ILIST", "ILINK", "OCCONF", "ICOLLECT"),
+                args.build_timeout, report, errors,
+            )
+            print("Executando pelo botão Run da RAD/OVCL…", flush=True)
+            result = wait_for_operation(
+                app, execution, execution.toolbar_actions["Run"], ("RUN",), 150, report, errors,
+            )
+            stdout = Path(result["stages"][0]["logs"]["stdout"]["path"])
+            if args.expect_stdout is not None:
+                if args.expect_stdout not in stdout.read_text(errors="replace"):
+                    raise RuntimeError(f"Saída esperada ausente. Veja {stdout}")
+            print("OVCL_OCCAM_NATIVE=PASS")
+            print(f"Relatórios em {args.report_dir}")
+        finally:
+            window.close()
+    except (OSError, RuntimeError, ValueError, KeyboardInterrupt) as error:
+        print(f"OVCL_OCCAM_NATIVE=FAIL — {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
