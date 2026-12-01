@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox, QToolBar
 
 from project.model import Project
 from rad.components.topology import TOPOLOGY_SCHEMA
-from toolchain.controller import Controller, ProjectBusy, StaleImage
+from toolchain.controller import Controller, ProjectBusy, StaleImage, State
 
 
 class OccamExecution(QObject):
@@ -15,6 +15,8 @@ class OccamExecution(QObject):
         super().__init__(window)
         self.window = window
         self.controller = None
+        self.run_statistics = None
+        window.canvas.added.connect(self.refresh_monitor)
 
         menu = window.menuBar().addMenu("Execução OCCAM")
         self.open_action = menu.addAction("Abrir projeto OCCAM…", self.open_project)
@@ -72,6 +74,7 @@ class OccamExecution(QObject):
             return False
 
         self.controller = controller
+        self.update_monitors(None)
         self.window.console.appendPlainText(f"Projeto OCCAM: {controller.project.name}")
         self.window.statusBar().showMessage(f"Projeto aberto: {controller.project.name}")
         return True
@@ -94,6 +97,8 @@ class OccamExecution(QObject):
             return
 
         self.window.output_dock.show()
+        if operation == "run":
+            self.update_monitors(None)
         try:
             getattr(self.controller, operation)()
         except (ProjectBusy, StaleImage, OSError, ValueError) as error:
@@ -114,6 +119,15 @@ class OccamExecution(QObject):
             except OSError as error:
                 self.report_error(error)
 
+    def refresh_monitor(self, item):
+        if item.kind == "LinkMonitor":
+            item.control.set_run_statistics(self.run_statistics)
+
+    def update_monitors(self, statistics):
+        self.run_statistics = statistics
+        for item in self.window.canvas.items:
+            self.refresh_monitor(item)
+
     def poll(self):
         if self.controller is None:
             return
@@ -133,6 +147,14 @@ class OccamExecution(QObject):
                 console.appendPlainText(event["message"])
             elif kind == "done":
                 result = event["result"]
+                if (
+                    result["operation"] == "run"
+                    and result["status"] == "SUCCESS"
+                    and self.controller.state == State.RUN_SUCCESS
+                    and self.controller.last_result is result
+                ):
+                    stages = result.get("stages", ())
+                    self.update_monitors(stages[-1].get("statistics") if stages else None)
                 status = f"{result['operation']}: {result['status']}"
                 console.appendPlainText(status)
                 if result.get("directory"):

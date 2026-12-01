@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from PySide6.QtWidgets import QApplication
 
 from rad.ui.ovcl_window import OVCLWindow
+from toolchain.controller import State
 
 
 def main():
@@ -52,11 +53,25 @@ def main():
 
     execution.run_action.trigger()
     controller.run.assert_called_once_with()
+    monitor = window.canvas.add_component("LinkMonitor", 30, 40).control
+    controller.last_result = {
+        "operation": "run", "status": "SUCCESS",
+        "stages": [{"statistics": {"tx": 32, "ack": 31, "read": 30}}],
+    }
+    controller.state = State.RUN_SUCCESS
+    controller.events.put({"kind": "done", "result": controller.last_result})
+    execution.poll()
+    assert monitor.telemetry() == {"TXCount": 32, "RXCount": None, "ACKCount": 31}
+    assert monitor.backend_status == "Totais da execução"
+    assert monitor.table.item(1, 1).text() == "—"
+    execution.run_action.trigger()
+    assert monitor.telemetry() == dict.fromkeys(monitor.telemetry())
+    assert monitor.backend_status == "UNBOUND"
     window.canvas.add_component("T425", 20, 30)
     execution.run_action.trigger()
     execution.report_error.assert_called_once()
     assert "topologia Transputer" in execution.report_error.call_args.args[0]
-    controller.run.assert_called_once_with()
+    assert controller.run.call_count == 2
     assert window.close()
     app.processEvents()
     print("OVCL_OCCAM_EXECUTION=PASS")

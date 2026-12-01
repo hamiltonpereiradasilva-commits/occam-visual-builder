@@ -1,7 +1,6 @@
 """Transputer design-time representations.
 
-No hardware access, execution, simulated telemetry
-or runtime bindings are implemented in this module.
+The LinkMonitor can display final counters supplied by the execution controller.
 """
 
 from pathlib import Path
@@ -197,6 +196,27 @@ class LinkMonitorControl(TelemetryPanel):
                 "ACKCount",
             ),
         )
+        self.set_run_statistics(None)
+
+    def set_run_statistics(self, statistics):
+        values = {"TXCount": None, "RXCount": None, "ACKCount": None}
+        self._status = "UNBOUND"
+        if statistics is not None:
+            counters = (statistics.get("tx"), statistics.get("ack"))
+            if all(type(value) is int and value >= 0 for value in counters):
+                values["TXCount"], values["ACKCount"] = counters
+                self._status = "Totais da execução"
+        self._telemetry = values
+        self.status_label.setText(self._status)
+        for row, value in enumerate(values.values()):
+            self.table.item(row, 1).setText("—" if value is None else str(value))
+
+    @property
+    def backend_status(self):
+        return self._status
+
+    def telemetry(self):
+        return dict(self._telemetry)
 
     def sizeHint(self):
         return QSize(220, 155)

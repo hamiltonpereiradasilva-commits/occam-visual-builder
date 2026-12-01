@@ -55,8 +55,15 @@ e o resultado `CANCELLED`. Em 1 de dezembro de 2026, o teste do commit
 Para testar outra instalação ou outro projeto, passe a pasta da instalação
 e o caminho do arquivo `project.occam.json` como argumentos.
 
+## LinkMonitor
+
+Ao concluir Run com sucesso, o LinkMonitor mostra os totais de transmissão
+e confirmação informados pelo T425-SIM. Os valores são da execução inteira.
+O runtime atual não informa recepção ou contadores por porta. Os valores
+são limpos ao abrir outro projeto ou iniciar outra execução.
+
 ## Pendências
 
 - Integrar a topologia salva à execução no runtime.
-- Alimentar LinkMonitor e CoreDebugger com telemetria real.
+- Adicionar telemetria por porta ao LinkMonitor e registradores ao CoreDebugger.
 - Homologar a conexão física e os eventos do LinkUSB de ponta a ponta.
