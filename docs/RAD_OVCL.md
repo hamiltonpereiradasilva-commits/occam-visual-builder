@@ -64,6 +64,22 @@ são limpos ao abrir outro projeto ou iniciar outra execução. O teste
 nativo compara a tabela com o resumo final do simulador e emite
 `OVCL_LINKMONITOR_NATIVE=PASS` quando os valores conferem.
 
+## Rede física e virtual
+
+O Inspetor salva `NetworkMode` em `TransputerNetwork`. Use `VIRTUAL`
+para planejar uma rede emulada e `PHYSICAL` para uma rede de hardware.
+Formulários anteriores abrem com `VIRTUAL`.
+
+Para projetos OCCAM já configurados, o seletor da barra de ferramentas
+oferece **Virtual — T425-SIM** e **Físico — LinkUSB**. Build continua
+usando a toolchain emulada nos dois modos. Run físico pede o backend
+`USB_VENDOR` e só registra sucesso quando o adapter informa tráfego
+bidirecional. A execução física ainda precisa ser homologada com hardware.
+
+O runtime atual executa um core T425 na via virtual. A inicialização
+de vários cores a partir de um formulário e a execução de modelos T800
+e T805 dependem dos respectivos backends.
+
 ## Pendências
 
 - Integrar a topologia salva à execução no runtime.

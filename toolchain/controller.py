@@ -60,14 +60,14 @@ class Controller:
         if not self.busy: self.set_state(State.IDLE)
         self.persist()
 
-    def _start(self, operation):
+    def _start(self, operation, *, physical=False):
         if self.busy: raise ProjectBusy('Já há uma execução neste projeto.')
         self.cancel_event.clear()
         self.cancel_requested_utc = None
         self.active_directory = None
         self.started = time.monotonic()
         self.current_stage = ''
-        self.worker = threading.Thread(target=self._execute, args=(operation,), daemon=True)
+        self.worker = threading.Thread(target=self._execute, args=(operation, physical), daemon=True)
         self.set_state(State.BUILDING if operation == 'build' else State.RUNNING)
         self.worker.start()
 
@@ -88,14 +88,14 @@ class Controller:
             raise StaleImage('A imagem está desatualizada ou foi alterada. Compile novamente.')
         return image
 
-    def run(self):
+    def run(self, *, physical=False):
         if self.busy: raise ProjectBusy('Já há uma execução neste projeto.')
         try: self.verified_image()
         except Exception:
             self.set_state(State.RUN_FAILED)
             self.persist()
             raise
-        self._start('run')
+        self._start('run', physical=physical)
 
     def stop(self):
         # The worker terminates only the Popen instance owned by this task.
@@ -124,10 +124,12 @@ class Controller:
             raise ProjectBusy('Outro processo está usando o build deste projeto.')
         return stream
 
-    def _execute(self, operation):
+    def _execute(self, operation, physical=False):
         lock = None
         run_dir = None
         outcome = {'operation': operation, 'stages': [], 'status': 'FAILED'}
+        if operation == 'run':
+            outcome['physical'] = physical
         try:
             lock = self._lock()
             fingerprint, identity = self.project.identity()
@@ -159,7 +161,10 @@ class Controller:
                 stages = [('RUN', [image.name], None, 120)]
             for stage, args, product, timeout in stages:
                 if self.cancel_event.is_set(): raise InterruptedError('Execução cancelada.')
-                result = self._stage(run_dir, stage, args, work, product, timeout)
+                result = self._stage(
+                    run_dir, stage, args, work, product, timeout,
+                    physical=physical and stage == 'RUN',
+                )
                 outcome['stages'].append(result)
                 atomic_json(run_dir / 'result.json', outcome)
                 if result['cancelled']: raise InterruptedError('Execução cancelada.')
@@ -200,7 +205,7 @@ class Controller:
             self.current_stage = ''
             self.emit('done', result=outcome)
 
-    def _stage(self, directory, stage, arguments, cwd, product, timeout):
+    def _stage(self, directory, stage, arguments, cwd, product, timeout, *, physical=False):
         if sha(RUNTIME) != RUNTIME_SHA256: raise ValueError('Runtime não aprovado.')
         target = cwd / product if product else None
         if target and target.exists(): raise ValueError('Artefato já existia antes da etapa.')
@@ -212,13 +217,17 @@ class Controller:
                     'DYLD_INSERT_LIBRARIES', 'OCARG', 'ILINKARG', 'OCCONFARG',
                     'ICOLLECTARG', 'ILISTARG', 'ISEARCH']:
             env.pop(key, None)
+        if physical:
+            usb_report = directory / 'logs' / 'linkusb.json'
+            env['T425_VM09_BACKEND'] = 'USB_VENDOR'
+            env['T425_LINKUSB_TELEMETRY_FILE'] = str(usb_report)
         self.current_stage = stage
         self.emit('stage', stage=stage, command=command)
         start = time.monotonic()
         result = {'stage': stage, 'command': command, 'cwd': str(cwd),
                   'started_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   'environment': {'IBOARDSIZE': '#400000', 'T425_ISERVER_SPID_PROFILE': 'compat-v14',
-                                  'T425_VM09_BACKEND': 'unset'}, 'timeout_seconds': timeout}
+                                  'T425_VM09_BACKEND': env.get('T425_VM09_BACKEND', 'unset')}, 'timeout_seconds': timeout}
         process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    bufsize=0, start_new_session=True)
@@ -262,6 +271,19 @@ class Controller:
         success = (code == 0 and not cancelled and not timed_out
                    and statistics.get('cpu_error') == 0 and statistics.get('iserver_status') == 0
                    and '(exit with 0)' in stdout)
+        if physical:
+            try:
+                reading = json.loads(usb_report.read_text(encoding='utf-8'))
+                transferred = [reading[key] for key in ('bytes_sent', 'bytes_received')]
+                if not all(type(value) is int and value > 0 for value in transferred):
+                    raise ValueError('Contadores LinkUSB vazios.')
+                result['linkusb'] = {
+                    'bytes_sent': transferred[0], 'bytes_received': transferred[1],
+                    'report': str(usb_report),
+                }
+            except (OSError, ValueError, TypeError, KeyError):
+                success = False
+                self.emit('diagnostic', message='A execução não confirmou tráfego físico via LinkUSB.')
         artifacts = []
         if target:
             success = success and target.is_file() and target.stat().st_size > 0

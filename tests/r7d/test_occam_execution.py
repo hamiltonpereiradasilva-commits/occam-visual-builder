@@ -67,11 +67,14 @@ def main():
     execution.run_action.trigger()
     assert monitor.telemetry() == dict.fromkeys(monitor.telemetry())
     assert monitor.backend_status == "UNBOUND"
+    window.target_selector.setCurrentIndex(1)
+    execution.run_action.trigger()
+    controller.run.assert_called_with(physical=True)
     window.canvas.add_component("T425", 20, 30)
     execution.run_action.trigger()
     execution.report_error.assert_called_once()
     assert "topologia Transputer" in execution.report_error.call_args.args[0]
-    assert controller.run.call_count == 2
+    assert controller.run.call_count == 3
     assert window.close()
     app.processEvents()
     print("OVCL_OCCAM_EXECUTION=PASS")

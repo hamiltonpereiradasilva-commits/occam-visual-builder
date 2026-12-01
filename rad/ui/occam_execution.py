@@ -16,6 +16,8 @@ class OccamExecution(QObject):
         self.window = window
         self.controller = None
         self.run_statistics = None
+        window.target_selector.setItemText(0, "Virtual — T425-SIM")
+        window.target_selector.addItem("Físico — LinkUSB")
         window.canvas.added.connect(self.refresh_monitor)
 
         menu = window.menuBar().addMenu("Execução OCCAM")
@@ -49,6 +51,7 @@ class OccamExecution(QObject):
 
     def sync_actions(self):
         busy = self.busy
+        self.window.target_selector.setEnabled(not busy)
         self.open_action.setEnabled(not busy)
         self.build_action.setEnabled(not busy)
         self.run_action.setEnabled(not busy)
@@ -100,7 +103,10 @@ class OccamExecution(QObject):
         if operation == "run":
             self.update_monitors(None)
         try:
-            getattr(self.controller, operation)()
+            if operation == "run" and self.window.target_selector.currentIndex() == 1:
+                self.controller.run(physical=True)
+            else:
+                getattr(self.controller, operation)()
         except (ProjectBusy, StaleImage, OSError, ValueError) as error:
             self.report_error(error)
         finally:
@@ -147,16 +153,23 @@ class OccamExecution(QObject):
                 console.appendPlainText(event["message"])
             elif kind == "done":
                 result = event["result"]
+                stages = result.get("stages", ())
                 if (
                     result["operation"] == "run"
                     and result["status"] == "SUCCESS"
+                    and not result.get("physical")
                     and self.controller.state == State.RUN_SUCCESS
                     and self.controller.last_result is result
                 ):
-                    stages = result.get("stages", ())
                     self.update_monitors(stages[-1].get("statistics") if stages else None)
                 status = f"{result['operation']}: {result['status']}"
                 console.appendPlainText(status)
+                usb = stages[-1].get("linkusb") if stages else None
+                if usb is not None:
+                    console.appendPlainText(
+                        f"LinkUSB: {usb['bytes_sent']} bytes enviados, "
+                        f"{usb['bytes_received']} bytes recebidos."
+                    )
                 if result.get("directory"):
                     console.appendPlainText(f"Relatório: {result['directory']}")
                 self.window.statusBar().showMessage(status)

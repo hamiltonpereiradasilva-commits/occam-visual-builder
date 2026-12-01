@@ -43,7 +43,7 @@ TRANSPUTER_EVENTS = {'Memory': (),
 
 import re
 
-from rad.components.topology import TOPOLOGY_READONLY, TOPOLOGY_SCHEMA
+from rad.components.topology import NETWORK_MODES, TOPOLOGY_READONLY, TOPOLOGY_SCHEMA
 
 
 def validate(kind, properties):
@@ -100,6 +100,10 @@ def validate(kind, properties):
 
                 if value not in ("HIGH", "LOW"):
                     raise ValueError(key)
+
+            elif key == "NetworkMode":
+                if not isinstance(value, str) or value not in NETWORK_MODES:
+                    raise ValueError("NetworkMode: use VIRTUAL ou PHYSICAL")
 
             elif value != default:
 

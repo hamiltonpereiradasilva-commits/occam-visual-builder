@@ -386,7 +386,7 @@ class MainWindow(QMainWindow):
         )
         toolbar.addWidget(spacer)
 
-        target = QComboBox()
+        target = self.target_selector = QComboBox()
         target.addItem(
             icon("Transputer"),
             "T425-SIM (Transputer)"

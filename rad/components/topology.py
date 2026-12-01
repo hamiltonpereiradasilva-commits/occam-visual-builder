@@ -2,6 +2,8 @@
 
 from collections import Counter
 
+NETWORK_MODES = {"VIRTUAL": "Virtual", "PHYSICAL": "Física"}
+
 NODE_KINDS = ("T425", "T805", "T800")
 
 NODE_FIELDS = (
@@ -24,6 +26,7 @@ TOPOLOGY_SCHEMA = {
     ),
     "TransputerNetwork": (
         ("Topology", "enum", "CUSTOM"),
+        ("NetworkMode", "enum", "VIRTUAL"),
         ("BootNode", "identifier", "Node0"),
         ("ConfigurationFile", "string", ""),
     ),
@@ -104,7 +107,8 @@ def topology_summary(components):
                 else:
                     occupied[node, port] = name
         elif kind == "TransputerNetwork":
-            lines.append(f"{name}  Inicialização: {props['BootNode'] or '—'}")
+            mode = NETWORK_MODES[props.get("NetworkMode", "VIRTUAL")]
+            lines.append(f"{name}  Rede {mode.lower()} · Inicialização: {props['BootNode'] or '—'}")
         elif kind == "C004Switch":
             lines.append(f"{name}  C004 · {props['DeviceID'] or '—'}")
 
