@@ -1,0 +1,82 @@
+{
+  "OC.BTL": {
+    "sha256": "8cb2d8fd31ce9e0543f1c5d48f8639e983e0d441fb6d97b640604579c6c3d70d",
+    "bytes": 321201,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/OC.BTL"
+  },
+  "ILIST.BTL": {
+    "sha256": "960add0e0405bbe8f69f1bee16c315ee22e5ee7b5a137902ae605a8032c28a46",
+    "bytes": 81458,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/ILIST.BTL"
+  },
+  "ILINK.BTL": {
+    "sha256": "e5d7e89c6f9e1f7b96728cff27b675a1f9fcaf5ccd0e2be684ca938465ff65fe",
+    "bytes": 87513,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/ILINK.BTL"
+  },
+  "OCCONF.BTL": {
+    "sha256": "ce07dd170f957c7c5649b74cc3d6b0fcdbb4e6552c379873dcd9e4aa9fdb48fd",
+    "bytes": 412123,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/OCCONF.BTL"
+  },
+  "ICOLLECT.BTL": {
+    "sha256": "d9487b72f400380ba70da8719069d8ff9b6f58e0027abf54038a12deed3c2feb",
+    "bytes": 89721,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/ICOLLECT.BTL"
+  },
+  "hostio.inc": {
+    "sha256": "15f59d4bef8250a107f43ca7d08e0a5b80c31918f5d311c510014ac6b65c1d1b",
+    "bytes": 6756,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/hostio.inc"
+  },
+  "hostio.lib": {
+    "sha256": "416259468bdca0ba8b26384b42647ec7eedfcd92c4fa1c7441daf79d3d87ebf2",
+    "bytes": 1008864,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/hostio.lib"
+  },
+  "convert.lib": {
+    "sha256": "e46417a9cbf0e9590b9dbb7a49275ab06876cd0b615234dfac8d9f7de9312ff0",
+    "bytes": 214274,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/convert.lib"
+  },
+  "occama.lnk": {
+    "sha256": "8d83557c7142815eb5abc644d692fdae65b1789dea26afef251f71677a573617",
+    "bytes": 73,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/occama.lnk"
+  },
+  "occamutl.lib": {
+    "sha256": "f66c7ebd6ac11cd59d9dc042a795b06318b97ed1dce423904fb6e333d3cbdd28",
+    "bytes": 20844,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/occamutl.lib"
+  },
+  "occama.lib": {
+    "sha256": "ab6ddf2d1e8d6132fbcf247447687e8aeffe31434aaaed98af18ecfc484409f6",
+    "bytes": 220605,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/occama.lib"
+  },
+  "virtual.lib": {
+    "sha256": "c929f4b3f2ad415c5531b014947278995265a3ec4ac54e262c3993aa73891bad",
+    "bytes": 8085,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/virtual.lib"
+  },
+  "debug.lib": {
+    "sha256": "5adc76534f64210f9593138669678c035dbda2cda6f7e70df395f705c45cf1b3",
+    "bytes": 18260,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/debug.lib"
+  },
+  "hostio_extra.lib": {
+    "sha256": "416259468bdca0ba8b26384b42647ec7eedfcd92c4fa1c7441daf79d3d87ebf2",
+    "bytes": 1008864,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/hostio_extra.lib"
+  },
+  "linkboot.lib": {
+    "sha256": "5bd2318fe5a2c62648dffb7e4976ea92c0eeb22d1a242ae1492a742b9b00e4ed",
+    "bytes": 3117,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/linkboot.lib"
+  },
+  "sysproc.lib": {
+    "sha256": "e5e7b29095e5d4ef67507d070307d76c163270a7606935a70d27c15a480d6411",
+    "bytes": 30252,
+    "provenance": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/tests/vob003-toolchain/hello-build/sysproc.lib"
+  }
+}

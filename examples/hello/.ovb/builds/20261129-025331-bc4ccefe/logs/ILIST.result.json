@@ -1,0 +1,61 @@
+{
+  "stage": "ILIST",
+  "command": [
+    "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/runtime/t425-sim-macos/build/macos/t425-sim",
+    "-sz",
+    "-sl",
+    "T425SIM0",
+    "-sb",
+    "ILIST.BTL",
+    "/t",
+    "/o",
+    "hello-tah.lst",
+    "hello.tah"
+  ],
+  "cwd": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/work",
+  "started_utc": "2026-11-29T05:58:02.975087+00:00",
+  "environment": {
+    "IBOARDSIZE": "#400000",
+    "T425_ISERVER_SPID_PROFILE": "compat-v14",
+    "T425_VM09_BACKEND": "unset"
+  },
+  "timeout_seconds": 900,
+  "pid": 36543,
+  "exit_code": 0,
+  "natural_exit": true,
+  "cancelled": false,
+  "timeout": false,
+  "elapsed_seconds": 5.47495481200167,
+  "cancel_requested_utc": null,
+  "finished_utc": "2026-11-29T05:58:08.449817+00:00",
+  "statistics": {
+    "cpu_error": 0,
+    "iserver_status": 0,
+    "cycles": 3134690,
+    "instructions": 1641120,
+    "tx": 1700,
+    "ack": 1700,
+    "read": 1700,
+    "queued": 0
+  },
+  "artifacts": [
+    {
+      "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/work/hello-tah.lst",
+      "sha256": "142e26a39124da4438b27f45ee78b02c0e4b9f6f936605e3dc3af7cd17e483bc",
+      "bytes": 1378
+    }
+  ],
+  "success": true,
+  "logs": {
+    "stdout": {
+      "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/logs/ILIST.stdout",
+      "sha256": "c449bce38cf06854183aa446739f79d2f161df79f3eea2e3b9b77186239f9445",
+      "bytes": 2359
+    },
+    "stderr": {
+      "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/logs/ILIST.stderr",
+      "sha256": "d44e72564fcd4d76e68b19714be772b899f521a49f1f6004fa6394cfdcc71d78",
+      "bytes": 115
+    }
+  }
+}

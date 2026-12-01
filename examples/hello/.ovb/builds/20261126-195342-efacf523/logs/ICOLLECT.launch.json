@@ -1,0 +1,23 @@
+{
+  "stage": "ICOLLECT",
+  "command": [
+    "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/runtime/t425-sim-macos/build/macos/t425-sim",
+    "-sz",
+    "-sl",
+    "T425SIM0",
+    "-sb",
+    "ICOLLECT.BTL",
+    "hello.cfb",
+    "/o",
+    "hello-new.btl"
+  ],
+  "cwd": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261126-195342-efacf523/work",
+  "started_utc": "2026-11-26T23:00:10.919987+00:00",
+  "environment": {
+    "IBOARDSIZE": "#400000",
+    "T425_ISERVER_SPID_PROFILE": "compat-v14",
+    "T425_VM09_BACKEND": "unset"
+  },
+  "timeout_seconds": 900,
+  "pid": 7003
+}

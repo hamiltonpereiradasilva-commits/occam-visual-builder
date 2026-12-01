@@ -1,0 +1,26 @@
+(Verbose=1, Debug=1
+)
+(Link name is "T425SIM0")
+(Using T425SIM0@)
+(streams setup OK)
+(original line is "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/runtime/t425-sim-macos/build/macos/t425-sim -sz -sl T425SIM0 -sb hello-new.btl")
+(doctored line is "")
+(analyse=0 error=0 verbose=1 link=1 reset=1 serve=1 load=1 dbg=1)
+(peek size = 8192 chars
+)
+(using "hello-new.btl" as the boot file)
+(reset root)
+Booting root transputer...(3267)
+ok
+(booted 3267 bytes)
+(-=-)
+(SP.PUTS)
+(fd 1)
+(14 chars)
+Hello world...
+(2:0)
+(-=-)
+(SP.EXIT)
+(999999999)
+(exit with 0)
+(2:0)

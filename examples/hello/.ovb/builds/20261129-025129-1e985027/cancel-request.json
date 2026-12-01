@@ -1,0 +1,15 @@
+{
+  "requested_utc": "2026-11-29T05:51:57.323520+00:00",
+  "owned_pid": 36278,
+  "request_thread": "MainThread",
+  "caller_stack": [
+    "  File \"<frozen runpy>\", line 203, in _run_module_as_main\n",
+    "  File \"<frozen runpy>\", line 88, in _run_code\n",
+    "  File \"/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/app/main.py\", line 28, in <module>\n    if __name__ == '__main__': main()\n",
+    "  File \"/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/app/main.py\", line 26, in main\n    root.mainloop()\n",
+    "  File \"/usr/local/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tkinter/__init__.py\", line 1625, in mainloop\n    self.tk.mainloop(n)\n",
+    "  File \"/usr/local/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tkinter/__init__.py\", line 2114, in __call__\n    return self.func(*args)\n",
+    "  File \"/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/app/window.py\", line 332, in stop\n    if self.controller: self.controller.stop()\n",
+    "  File \"/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/toolchain/controller.py\", line 109, in stop\n    'caller_stack': traceback.format_stack(limit=8)})\n"
+  ]
+}

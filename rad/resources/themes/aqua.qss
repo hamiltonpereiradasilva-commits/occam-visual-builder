@@ -1,0 +1,165 @@
+QMainWindow, QWidget {
+    background: #e8edf5;
+    color: #25354a;
+    font-family: "Helvetica Neue";
+    font-size: 12px;
+}
+
+QMenuBar, QMenu {
+    background: #f5f7fb;
+}
+
+QMenuBar::item:selected, QMenu::item:selected {
+    background: #cbe4ff;
+    border-radius: 5px;
+}
+
+QToolBar {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #ffffff,stop:1 #dce4ef);
+    border: 1px solid #bfcddd;
+    border-radius: 9px;
+    spacing: 6px;
+    padding: 5px;
+}
+
+QToolButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 5px;
+}
+
+QToolButton:hover {
+    background: #e1efff;
+    border-color: #8bbbf0;
+}
+
+QToolButton:checked, QToolButton:pressed {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #dceeff,stop:1 #a5cdf8);
+    border-color: #659cda;
+}
+
+QTabWidget::pane {
+    border: 1px solid #b6c6d9;
+    border-radius: 7px;
+    background: #f7f9fc;
+}
+
+QTabBar::tab {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #ffffff,stop:1 #dbe4f0);
+    border: 1px solid #b9c7d9;
+    border-radius: 7px;
+    padding: 7px 14px;
+    margin: 2px;
+}
+
+QTabBar::tab:selected {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #62baff,stop:1 #0969dc);
+    color: white;
+    font-weight: bold;
+    border-color: #1674d9;
+}
+
+QDockWidget {
+    font-weight: bold;
+    titlebar-close-icon: none;
+}
+
+QDockWidget::title {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #f6f9ff,stop:1 #cddbec);
+    padding: 9px;
+    border: 1px solid #b6c7db;
+    border-radius: 7px;
+}
+
+QTreeWidget, QTableWidget, QListWidget,
+QPlainTextEdit, QTextEdit {
+    background: #ffffff;
+    alternate-background-color: #f1f5fa;
+    border: 1px solid #b5c5d9;
+    border-radius: 6px;
+    selection-background-color: #c5e2ff;
+    selection-color: #123f78;
+}
+
+QHeaderView::section {
+    background: #e1e9f4;
+    border: 1px solid #c5d0df;
+    padding: 5px;
+    font-weight: bold;
+}
+
+QLineEdit, QComboBox, QSpinBox {
+    background: #ffffff;
+    border: 1px solid #aebfd3;
+    border-radius: 5px;
+    padding: 5px;
+}
+
+QPushButton {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #ffffff,stop:1 #d5dfed);
+    border: 1px solid #a7b9ce;
+    border-radius: 7px;
+    padding: 5px 12px;
+}
+
+QPushButton:hover {
+    background: #dceeff;
+    border-color: #4d9df2;
+}
+
+QPushButton#primary {
+    color: white;
+    font-weight: bold;
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #6cc4ff,stop:.5 #2493ff,stop:1 #0756cb);
+    border: 1px solid #1165cf;
+}
+
+QPushButton#primary:pressed {
+    background: #0756cb;
+}
+
+QGroupBox {
+    border: 1px solid #b5c5d9;
+    border-radius: 8px;
+    margin-top: 12px;
+    padding: 8px;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 12px;
+}
+
+QProgressBar {
+    border: 1px solid #a6b8ce;
+    border-radius: 6px;
+    background: #dbe4ef;
+    min-height: 15px;
+    text-align: center;
+}
+
+QProgressBar::chunk {
+    border-radius: 5px;
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #77e998,stop:1 #14953e);
+}
+
+QSplitter::handle {
+    background: #c5d0df;
+    width: 5px;
+    height: 5px;
+}
+
+QStatusBar {
+    background: #e2e9f3;
+    border-top: 1px solid #b5c5d9;
+}
+

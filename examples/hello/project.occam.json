@@ -1,0 +1,14 @@
+{
+  "format": "occam-visual-builder",
+  "version": 1,
+  "name": "Hello World",
+  "target": "T425",
+  "source": "hello.occ",
+  "configuration": "hello.pgm",
+  "libraries": [
+    "hostio.lib",
+    "convert.lib"
+  ],
+  "extra_libraries": {},
+  "entry_procedure": "hello"
+}

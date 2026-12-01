@@ -1,0 +1,7 @@
+--
+-- occama.lnk
+--
+occamutl.lib
+occama.lib
+virtual.lib
+debug.lib

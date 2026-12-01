@@ -1,0 +1,97 @@
+{
+  "operation": "run",
+  "stages": [
+    {
+      "stage": "RUN",
+      "command": [
+        "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/runtime/t425-sim-macos/build/macos/t425-sim",
+        "-sz",
+        "-sl",
+        "T425SIM0",
+        "-sb",
+        "hello-new.btl"
+      ],
+      "cwd": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/work",
+      "started_utc": "2026-11-29T06:01:02.953192+00:00",
+      "environment": {
+        "IBOARDSIZE": "#400000",
+        "T425_ISERVER_SPID_PROFILE": "compat-v14",
+        "T425_VM09_BACKEND": "unset"
+      },
+      "timeout_seconds": 120,
+      "pid": 36684,
+      "exit_code": 0,
+      "natural_exit": true,
+      "cancelled": false,
+      "timeout": false,
+      "elapsed_seconds": 0.06302832799701719,
+      "cancel_requested_utc": null,
+      "finished_utc": "2026-11-29T06:01:03.016219+00:00",
+      "statistics": {
+        "cpu_error": 0,
+        "iserver_status": 0,
+        "cycles": 21147,
+        "instructions": 5971,
+        "tx": 32,
+        "ack": 32,
+        "read": 32,
+        "queued": 0
+      },
+      "artifacts": [],
+      "success": true,
+      "logs": {
+        "stdout": {
+          "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-030102-a9cd98b2/logs/RUN.stdout",
+          "sha256": "0cb949d7f7d47dfa0720a82a7d7c4e08a64894b0664446243f161012545b4e7b",
+          "bytes": 573
+        },
+        "stderr": {
+          "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-030102-a9cd98b2/logs/RUN.stderr",
+          "sha256": "26d27715995e1083cfca5c371d7b89e1d2f50438b847145a0b2e29ab04e265be",
+          "bytes": 104
+        }
+      }
+    }
+  ],
+  "status": "SUCCESS",
+  "directory": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-030102-a9cd98b2",
+  "fingerprint": "341dbba81bde026ca3affaf2f54722f11a2ea3a114ad3deb430734415567a7d3",
+  "inputs": {
+    "project": {
+      "format": "occam-visual-builder",
+      "version": 1,
+      "name": "Hello World",
+      "target": "T425",
+      "source": "hello.occ",
+      "configuration": "hello.pgm",
+      "libraries": [
+        "hostio.lib",
+        "convert.lib"
+      ],
+      "extra_libraries": {},
+      "entry_procedure": "hello"
+    },
+    "inputs": {
+      "hello.occ": "a9f10fc998fd4d64a364788b1915ff70f01e5e57e0bb16e76edb097eff548fbb",
+      "hello.pgm": "04c6fb1f175e96b7687ae95dfa80aa50bf72539705f37e98989a4aaed866af49",
+      "OC.BTL": "8cb2d8fd31ce9e0543f1c5d48f8639e983e0d441fb6d97b640604579c6c3d70d",
+      "ILIST.BTL": "960add0e0405bbe8f69f1bee16c315ee22e5ee7b5a137902ae605a8032c28a46",
+      "ILINK.BTL": "e5d7e89c6f9e1f7b96728cff27b675a1f9fcaf5ccd0e2be684ca938465ff65fe",
+      "OCCONF.BTL": "ce07dd170f957c7c5649b74cc3d6b0fcdbb4e6552c379873dcd9e4aa9fdb48fd",
+      "ICOLLECT.BTL": "d9487b72f400380ba70da8719069d8ff9b6f58e0027abf54038a12deed3c2feb",
+      "hostio.inc": "15f59d4bef8250a107f43ca7d08e0a5b80c31918f5d311c510014ac6b65c1d1b",
+      "hostio.lib": "416259468bdca0ba8b26384b42647ec7eedfcd92c4fa1c7441daf79d3d87ebf2",
+      "convert.lib": "e46417a9cbf0e9590b9dbb7a49275ab06876cd0b615234dfac8d9f7de9312ff0",
+      "occama.lnk": "8d83557c7142815eb5abc644d692fdae65b1789dea26afef251f71677a573617",
+      "occamutl.lib": "f66c7ebd6ac11cd59d9dc042a795b06318b97ed1dce423904fb6e333d3cbdd28",
+      "occama.lib": "ab6ddf2d1e8d6132fbcf247447687e8aeffe31434aaaed98af18ecfc484409f6",
+      "virtual.lib": "c929f4b3f2ad415c5531b014947278995265a3ec4ac54e262c3993aa73891bad",
+      "debug.lib": "5adc76534f64210f9593138669678c035dbda2cda6f7e70df395f705c45cf1b3",
+      "hostio_extra.lib": "416259468bdca0ba8b26384b42647ec7eedfcd92c4fa1c7441daf79d3d87ebf2",
+      "linkboot.lib": "5bd2318fe5a2c62648dffb7e4976ea92c0eeb22d1a242ae1492a742b9b00e4ed",
+      "sysproc.lib": "e5e7b29095e5d4ef67507d070307d76c163270a7606935a70d27c15a480d6411"
+    },
+    "runtime_sha256": "e860cb3722c0ffd16dc08396f3326ee6451eb0d37c342c3186c1c6a06d49a220"
+  },
+  "finished_utc": "2026-11-29T06:01:03.052189+00:00"
+}

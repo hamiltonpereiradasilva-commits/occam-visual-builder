@@ -1,0 +1,65 @@
+{
+  "stage": "OCCONF",
+  "command": [
+    "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/runtime/t425-sim-macos/build/macos/t425-sim",
+    "-sz",
+    "-sl",
+    "T425SIM0",
+    "-sb",
+    "OCCONF.BTL",
+    "hello.pgm",
+    "/o",
+    "hello.cfb"
+  ],
+  "cwd": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261127-133301-0119f3bd/work",
+  "started_utc": "2026-11-27T16:39:14.827645+00:00",
+  "environment": {
+    "IBOARDSIZE": "#400000",
+    "T425_ISERVER_SPID_PROFILE": "compat-v14",
+    "T425_VM09_BACKEND": "unset"
+  },
+  "timeout_seconds": 900,
+  "pid": 42863,
+  "exit_code": 0,
+  "natural_exit": true,
+  "cancelled": false,
+  "timeout": false,
+  "elapsed_seconds": 20.332746234002116,
+  "cancel_requested_utc": null,
+  "finished_utc": "2026-11-27T16:39:35.162852+00:00",
+  "statistics": {
+    "cpu_error": 0,
+    "iserver_status": 0,
+    "cycles": 12684181,
+    "instructions": 6428259,
+    "tx": 2564,
+    "ack": 2564,
+    "read": 2564,
+    "queued": 0
+  },
+  "artifacts": [
+    {
+      "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261127-133301-0119f3bd/work/hello.cfb",
+      "sha256": "a8346f55cdf6970533e5c0875467aaa76eb148d433f01f8e0af310516a4ed383",
+      "bytes": 1041
+    },
+    {
+      "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261127-133301-0119f3bd/work/hello.clu",
+      "sha256": "4b372aedc8c844079fab620178002946dd2cd056c3310e6c1140c8be88b79772",
+      "bytes": 422
+    }
+  ],
+  "success": true,
+  "logs": {
+    "stdout": {
+      "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261127-133301-0119f3bd/logs/OCCONF.stdout",
+      "sha256": "02489e8873fb9117ac2296a5471f52fd6b00b7d3113a085ccdb6aa32e85fb883",
+      "bytes": 6626
+    },
+    "stderr": {
+      "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261127-133301-0119f3bd/logs/OCCONF.stderr",
+      "sha256": "9e1114f0cc1be982ac063f0b9740296aa9ba9c838780582fddd1d9cdb8378bd2",
+      "bytes": 116
+    }
+  }
+}

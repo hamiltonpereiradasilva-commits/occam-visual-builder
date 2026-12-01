@@ -1,0 +1,118 @@
+"""Design-time schema for the OVCL topology components."""
+
+from collections import Counter
+
+NODE_KINDS = ("T425", "T805", "T800")
+
+NODE_FIELDS = (
+    ("NodeID", "identifier", "Node0"),
+    ("ClockMHz", "integer", 20),
+    ("MemoryBytes", "integer", 4194304),
+    *((f"Link{index}", "string", "") for index in range(4)),
+    ("BootSource", "string", ""),
+    ("RuntimeTarget", "string", ""),
+)
+
+TOPOLOGY_SCHEMA = {
+    **dict.fromkeys(NODE_KINDS, NODE_FIELDS),
+    "Link": (
+        ("SourceNode", "identifier", ""),
+        ("SourceLink", "integer", 0),
+        ("DestinationNode", "identifier", ""),
+        ("DestinationLink", "integer", 0),
+        ("SpeedMbps", "integer", 10),
+    ),
+    "TransputerNetwork": (
+        ("Topology", "enum", "CUSTOM"),
+        ("BootNode", "identifier", "Node0"),
+        ("ConfigurationFile", "string", ""),
+    ),
+    "C004Switch": (
+        ("DeviceID", "string", ""),
+        ("ConfigurationLink", "string", ""),
+    ),
+}
+
+TOPOLOGY_READONLY = {
+    **{
+        kind: (
+            ("ProcessorType", "readonly", kind),
+            ("LinkCount", "readonly", 4),
+            ("Status", "readonly", "UNBOUND"),
+        )
+        for kind in NODE_KINDS
+    },
+    "Link": (
+        ("Status", "readonly", "UNBOUND"),
+        ("TXCount", "readonly", None),
+        ("RXCount", "readonly", None),
+        ("ACKCount", "readonly", None),
+    ),
+    "TransputerNetwork": (
+        ("NodeCount", "readonly", None),
+        ("Status", "readonly", "UNBOUND"),
+    ),
+    "C004Switch": (
+        ("PortCount", "readonly", 32),
+        ("Status", "readonly", "UNBOUND"),
+    ),
+}
+
+NODE_REFERENCES = {
+    "Link": ("SourceNode", "DestinationNode"),
+    "TransputerNetwork": ("BootNode",),
+    "Memory": ("NodeID",),
+    "Process": ("NodeID",),
+    "TransputerTimer": ("NodeID",),
+}
+
+
+def next_node_id(used):
+    index = 0
+    while f"Node{index}" in used:
+        index += 1
+    return f"Node{index}"
+
+
+def topology_summary(components):
+    """Return the topology and inconsistencies in an editable draft."""
+    nodes = [obj for obj in components if obj["kind"] in NODE_KINDS]
+    node_ids = Counter(obj["properties"]["NodeID"] for obj in nodes)
+    lines = [
+        f"{obj['properties']['NodeID']}  ({obj['kind']})"
+        for obj in nodes
+    ]
+    problems = [f"Identificador duplicado: {key}" for key in node_ids if node_ids[key] > 1]
+    occupied = {}
+
+    for obj in components:
+        kind, name, props = obj["kind"], obj["name"], obj["properties"]
+        if kind == "Link":
+            endpoints = (
+                (props["SourceNode"], props["SourceLink"]),
+                (props["DestinationNode"], props["DestinationLink"]),
+            )
+            left, right = (f"{node or '—'}:{port}" for node, port in endpoints)
+            lines.append(f"{name}  {left} ↔ {right}")
+            if endpoints[0] == endpoints[1] and endpoints[0][0]:
+                problems.append(f"{name}: as duas pontas usam a mesma porta.")
+            for node, port in dict.fromkeys(endpoints):
+                if node_ids[node] != 1:
+                    continue
+                if (node, port) in occupied:
+                    problems.append(f"{name}: {node}:{port} já pertence a {occupied[node, port]}.")
+                else:
+                    occupied[node, port] = name
+        elif kind == "TransputerNetwork":
+            lines.append(f"{name}  Inicialização: {props['BootNode'] or '—'}")
+        elif kind == "C004Switch":
+            lines.append(f"{name}  C004 · {props['DeviceID'] or '—'}")
+
+        for field in NODE_REFERENCES.get(kind, ()):
+            target = props[field]
+            if not target:
+                problems.append(f"{name}: preencha {field}.")
+            elif node_ids[target] == 0:
+                problems.append(f"{name}: {field} referencia o nó inexistente {target}.")
+
+    return lines, problems

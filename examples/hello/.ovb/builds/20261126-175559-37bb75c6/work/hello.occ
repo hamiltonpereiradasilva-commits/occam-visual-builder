@@ -1,0 +1,12 @@
+#INCLUDE "hostio.inc" --  -- contains SP protocol
+PROC example ()
+  CHAN OF INT c:
+  INT tx, rx:
+  PAR
+    SEQ
+      tx := 42
+      c ! tx
+    SEQ
+      c ? rx
+      SKIP
+:

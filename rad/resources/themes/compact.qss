@@ -1,0 +1,71 @@
+
+QToolBar {
+    padding: 2px;
+    spacing: 3px;
+    border-radius: 6px;
+}
+
+QToolButton {
+    padding: 2px;
+    margin: 0px;
+    border-radius: 5px;
+    font-size: 10px;
+}
+
+QTabBar::tab {
+    padding: 4px 9px;
+    margin: 1px;
+    border-radius: 5px;
+    font-size: 11px;
+}
+
+QDockWidget::title {
+    padding: 4px;
+    border-radius: 5px;
+    font-size: 11px;
+}
+
+QHeaderView::section {
+    padding: 3px;
+    font-size: 11px;
+}
+
+QStatusBar {
+    padding: 0px;
+    font-size: 10px;
+}
+
+QStatusBar QLabel {
+    font-size: 10px;
+    padding: 0px;
+}
+
+QStatusBar QProgressBar {
+    min-height: 10px;
+    max-height: 12px;
+    border-radius: 4px;
+    font-size: 9px;
+}
+
+QStatusBar QProgressBar::chunk {
+    border-radius: 3px;
+}
+
+QToolBar QComboBox {
+    padding: 2px 6px;
+    font-size: 11px;
+}
+
+QSplitter::handle {
+    width: 3px;
+    height: 3px;
+}
+
+QScrollBar:vertical {
+    width: 10px;
+}
+
+QScrollBar:horizontal {
+    height: 10px;
+}
+

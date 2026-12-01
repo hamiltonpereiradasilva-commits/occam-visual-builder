@@ -1,0 +1,65 @@
+{
+  "stage": "ILINK",
+  "command": [
+    "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/runtime/t425-sim-macos/build/macos/t425-sim",
+    "-sz",
+    "-sl",
+    "T425SIM0",
+    "-sb",
+    "ILINK.BTL",
+    "/ta",
+    "hello.tah",
+    "hostio.lib",
+    "convert.lib",
+    "/f",
+    "occama.lnk",
+    "/o",
+    "hello.cah"
+  ],
+  "cwd": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/work",
+  "started_utc": "2026-11-29T05:58:08.453277+00:00",
+  "environment": {
+    "IBOARDSIZE": "#400000",
+    "T425_ISERVER_SPID_PROFILE": "compat-v14",
+    "T425_VM09_BACKEND": "unset"
+  },
+  "timeout_seconds": 900,
+  "pid": 36550,
+  "exit_code": 0,
+  "natural_exit": true,
+  "cancelled": false,
+  "timeout": false,
+  "elapsed_seconds": 125.44686392600124,
+  "cancel_requested_utc": null,
+  "finished_utc": "2026-11-29T06:00:13.894966+00:00",
+  "statistics": {
+    "cpu_error": 0,
+    "iserver_status": 0,
+    "cycles": 72955921,
+    "instructions": 40492227,
+    "tx": 16160,
+    "ack": 16160,
+    "read": 16160,
+    "queued": 0
+  },
+  "artifacts": [
+    {
+      "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/work/hello.cah",
+      "sha256": "0df8185a2b4a95f16cf7f547eab7900fd7fc234b7957a7c8be200dcbabbe0aa6",
+      "bytes": 1828
+    }
+  ],
+  "success": true,
+  "logs": {
+    "stdout": {
+      "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/logs/ILINK.stdout",
+      "sha256": "85857c5faf748bf6a1f68f976411065946da8807b0b384cf28096d967da10958",
+      "bytes": 68206
+    },
+    "stderr": {
+      "path": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/logs/ILINK.stderr",
+      "sha256": "208259be32e323fe153ae3aae926c9a4582ea4a905b84686cd1aeda90a4bff88",
+      "bytes": 120
+    }
+  }
+}

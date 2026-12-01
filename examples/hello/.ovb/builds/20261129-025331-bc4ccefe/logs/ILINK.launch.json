@@ -1,0 +1,28 @@
+{
+  "stage": "ILINK",
+  "command": [
+    "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/runtime/t425-sim-macos/build/macos/t425-sim",
+    "-sz",
+    "-sl",
+    "T425SIM0",
+    "-sb",
+    "ILINK.BTL",
+    "/ta",
+    "hello.tah",
+    "hostio.lib",
+    "convert.lib",
+    "/f",
+    "occama.lnk",
+    "/o",
+    "hello.cah"
+  ],
+  "cwd": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/work",
+  "started_utc": "2026-11-29T05:58:08.453277+00:00",
+  "environment": {
+    "IBOARDSIZE": "#400000",
+    "T425_ISERVER_SPID_PROFILE": "compat-v14",
+    "T425_VM09_BACKEND": "unset"
+  },
+  "timeout_seconds": 900,
+  "pid": 36550
+}

@@ -1,0 +1,9 @@
+{
+  "state": "RUN_SUCCESS",
+  "last_success": {
+    "image": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe/work/hello-new.btl",
+    "sha256": "0315183c699d9121eb854056e4797001bd586166beafcc18370f476bd584bd7a",
+    "fingerprint": "341dbba81bde026ca3affaf2f54722f11a2ea3a114ad3deb430734415567a7d3",
+    "build": "/Users/hamilton.pereiradasilvagmail.com/occam-visual-builder/examples/hello/.ovb/builds/20261129-025331-bc4ccefe"
+  }
+}
