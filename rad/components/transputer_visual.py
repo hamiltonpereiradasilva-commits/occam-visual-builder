@@ -244,9 +244,10 @@ class CoreDebuggerControl(TelemetryPanel):
         )
         self.set_registers(None, None)
 
-    def set_registers(self, node, registers):
+    def set_registers(self, node, registers, *, debugging=False):
         self._telemetry = {key: (registers or {}).get(key) for key in self._fields}
-        self.status_label.setText(f"Estado final · {node}" if registers else "UNBOUND")
+        state = "Depuração" if debugging else "Estado final"
+        self.status_label.setText(f"{state} · {node}" if registers else "UNBOUND")
         for row, value in enumerate(self._telemetry.values()):
             item = self.table.item(row, 1)
             item.setText(value if value is not None else "—")

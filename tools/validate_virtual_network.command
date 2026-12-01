@@ -111,3 +111,7 @@ if "$report/ovcl-t425-vm" --root-bootstrap "$report/rede.t425vm" 2000 \
 fi
 grep -q 'root left unread boot input' "$report/fluxo-nao-lido.log"
 printf 'OVCL_VM_EXTERNAL_RAM_STREAM=PASS\n'
+
+QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
+    "$root/tests/r7d/test_virtual_execution.py" "$report" --debug | tee "$report/depuracao.log"
+grep -qx 'OVCL_VM_DEBUG=PASS' "$report/depuracao.log"

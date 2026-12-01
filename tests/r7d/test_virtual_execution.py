@@ -12,7 +12,8 @@ from rad.ui.ovcl_window import OVCLWindow
 
 def main():
     report = Path(sys.argv[1]).resolve()
-    source = sys.argv[2] if len(sys.argv) > 2 else "envio.bin"
+    debug = "--debug" in sys.argv
+    source = next((arg for arg in sys.argv[2:] if arg != "--debug"), "envio.bin")
     app = QApplication([])
     window = OVCLWindow()
     canvas = window.canvas
@@ -51,25 +52,40 @@ def main():
     execution.virtual_runner = str(report / "ovcl-t425-vm")
     errors = []
     execution.report_error = errors.append
-    home = report / f"gui-{source}"
+    home = report / (f"gui-debug-{source}" if debug else f"gui-{source}")
     home.mkdir()
+    def wait_until(predicate):
+        deadline = time.monotonic() + 20
+        while not predicate() and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        assert predicate(), window.console.toPlainText()
+
     with (
         patch("rad.ui.occam_execution.Path.home", return_value=home),
         patch("rad.ui.occam_execution.QInputDialog.getInt", return_value=(2000, True)),
     ):
-        execution.toolbar_actions["Run"].trigger()
+        action = execution.debug_start if debug else execution.toolbar_actions["Run"]
+        action.trigger()
         assert execution.busy, errors
         assert execution.toolbar_actions["Stop"].isEnabled()
-        deadline = time.monotonic() + 20
-        while execution.busy and time.monotonic() < deadline:
-            app.processEvents()
-            time.sleep(0.01)
+        if debug:
+            wait_until(execution.debug_step.isEnabled)
+            assert window.statusBar().currentMessage() == "VM pausada na rodada 0"
+            assert root_debugger.control.telemetry()["IPtr"] == "0x80000070"
+            execution.debug_step.trigger()
+            wait_until(execution.debug_step.isEnabled)
+            assert window.statusBar().currentMessage() == "VM pausada na rodada 1"
+            assert root_debugger.control.telemetry()["IPtr"] == "0x80000071"
+            execution.debug_continue.trigger()
+            assert execution.debug_pause.isEnabled()
+            execution.debug_pause.trigger()
+            wait_until(execution.debug_step.isEnabled)
+            assert window.statusBar().currentMessage() == "VM pausada na rodada 129"
+            assert receiver_debugger.control.telemetry()["Areg"] == "0x0000005a"
+            execution.debug_continue.trigger()
+        wait_until(lambda: not execution.busy)
 
-    if execution.busy:
-        process = execution.virtual_process
-        execution.stop()
-        process.waitForFinished(2000)
-        raise AssertionError("A execução da VM não terminou.")
     assert not errors, errors
     logs = list((home / "Downloads").glob("occam-rede-*/execucao.log"))
     assert len(logs) == 1, logs
@@ -93,7 +109,10 @@ def main():
     print("OVCL_LINKMONITOR_PORTS=PASS")
     print("OVCL_COREDEBUGGER=PASS")
     window.close()
-    print("OVCL_VIRTUAL_ROOT_BOOT=PASS" if source.endswith(".boot") else "OVCL_VIRTUAL_RUN=PASS")
+    if debug:
+        print("OVCL_VM_DEBUG=PASS")
+    else:
+        print("OVCL_VIRTUAL_ROOT_BOOT=PASS" if source.endswith(".boot") else "OVCL_VIRTUAL_RUN=PASS")
 
 
 if __name__ == "__main__":

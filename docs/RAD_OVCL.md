@@ -167,10 +167,17 @@ mostra o nó definido em `BootNode`. Ao concluir Run com sucesso, o
 painel mostra os valores finais de IPtr, Wdesc, Areg, Breg, Creg, MPC
 e os 118 bits da MIR. Os valores também constam no relatório da VM.
 
-O painel exibe o estado final. Pontos de parada, execução passo a passo
-e leitura da memória durante a execução ainda precisam de suporte no
-executor. O teste automatizado confere os registradores de dois nós e
-emite `OVCL_COREDEBUGGER=PASS`.
+Use **Depuração VM → Iniciar pausado…** para iniciar na rodada zero.
+**Avançar 1 rodada** move cada core uma vez pelo agendador. Uma rodada
+pode corresponder a parte de uma instrução. **Continuar** executa lotes
+de até 128 rodadas. **Pausar** para no próximo limite de lote.
+Os painéis atualizam os registradores em cada parada. O número de
+rodadas escolhido ao iniciar é o limite da sessão. **Stop** encerra
+a VM.
+
+O teste automatizado emite `OVCL_VM_DEBUG=PASS` após conferir início
+pausado, avanço, pausa após continuar e conclusão. Pontos de parada por
+endereço e leitura da memória durante a execução continuam pendentes.
 
 ### Contadores da rede virtual
 
@@ -188,5 +195,5 @@ a transmissão do Link1 do nó raiz para o Link2 do segundo nó.
 ## Pendências
 
 - Integrar o boot distribuído de projetos INMOS à topologia salva.
-- Adicionar telemetria por porta para hardware físico e depuração interativa ao CoreDebugger.
+- Adicionar telemetria por porta para hardware físico e pontos de parada e leitura de memória ao CoreDebugger.
 - Homologar a conexão física e os eventos do LinkUSB de ponta a ponta.

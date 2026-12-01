@@ -20,6 +20,11 @@ class OccamExecution(QObject):
         self.window = window
         self.controller = None
         self.virtual_process = None
+        self.debug_active = False
+        self.debug_paused = False
+        self.debug_continuous = False
+        self.debug_input = bytearray()
+        self.debug_snapshot = []
         self.virtual_runner = os.environ.get("OCCAM_VM_RUNNER", "")
         self.run_statistics = None
         self.virtual_registers = {}
@@ -35,6 +40,12 @@ class OccamExecution(QObject):
         self.build_action = menu.addAction("Compilar projeto", self.build)
         self.run_action = menu.addAction("Executar projeto", self.run)
         self.stop_action = menu.addAction("Cancelar operação", self.stop)
+
+        debug_menu = window.menuBar().addMenu("Depuração VM")
+        self.debug_start = debug_menu.addAction("Iniciar pausado…", self.start_debug)
+        self.debug_step = debug_menu.addAction("Avançar 1 rodada", self.step_debug)
+        self.debug_continue = debug_menu.addAction("Continuar", self.continue_debug)
+        self.debug_pause = debug_menu.addAction("Pausar", self.pause_debug)
 
         callbacks = {"Build": self.build, "Run": self.run, "Stop": self.stop}
         self.toolbar_actions = {}
@@ -68,6 +79,10 @@ class OccamExecution(QObject):
         self.build_action.setEnabled(not busy)
         self.run_action.setEnabled(not busy)
         self.stop_action.setEnabled(busy)
+        self.debug_start.setEnabled(not busy)
+        self.debug_step.setEnabled(self.debug_paused)
+        self.debug_continue.setEnabled(self.debug_paused)
+        self.debug_pause.setEnabled(self.debug_active and self.debug_continuous)
         for name, action in self.toolbar_actions.items():
             action.setEnabled(busy if name == "Stop" else not busy)
 
@@ -149,7 +164,62 @@ class OccamExecution(QObject):
             except OSError as error:
                 self.report_error(error)
 
-    def run_virtual(self):
+    def start_debug(self):
+        if self.busy:
+            return
+        if self.window.target_selector.currentIndex() != 0:
+            self.report_error("Selecione o alvo Virtual — T425-SIM para depurar.")
+            return
+        self.run_virtual(debug=True)
+
+    def step_debug(self):
+        self.send_debug_command(b"step\n")
+
+    def continue_debug(self):
+        if self.debug_paused:
+            self.debug_continuous = True
+            self.send_debug_command(b"continue\n")
+
+    def pause_debug(self):
+        self.debug_continuous = False
+        self.sync_actions()
+
+    def send_debug_command(self, command):
+        if not self.debug_paused or self.virtual_process is None:
+            return
+        self.debug_paused = False
+        self.virtual_process.write(command)
+        self.sync_actions()
+
+    def read_debug_output(self, process):
+        if process is not self.virtual_process:
+            return
+        self.debug_input.extend(bytes(process.readAllStandardOutput()))
+        while b"\n" in self.debug_input:
+            line, _, tail = self.debug_input.partition(b"\n")
+            self.debug_input = tail
+            decoded = line.decode("utf-8", errors="replace")
+            paused = re.fullmatch(r"OVCL_DEBUG_PAUSED round=(\d+)", decoded)
+            if paused is None:
+                self.debug_snapshot.append(decoded)
+                continue
+            self.apply_virtual_snapshot(process, "\n".join(self.debug_snapshot))
+            self.debug_snapshot.clear()
+            self.debug_paused = True
+            if self.debug_continuous:
+                self.send_debug_command(b"continue\n")
+            else:
+                self.window.statusBar().showMessage(f"VM pausada na rodada {paused[1]}")
+                self.sync_actions()
+
+    def apply_virtual_snapshot(self, process, output):
+        node_ids = process.property("node_ids")
+        self.virtual_boot_node = node_ids[0]
+        self.virtual_registers = self.parse_registers(output, node_ids)
+        self.virtual_links = self.parse_links(output, node_ids)
+        self.refresh_telemetry()
+
+    def run_virtual(self, *, debug=False):
         try:
             manifest, nodes = virtual_topology_inputs(self.window.canvas.snapshot()["components"])
             images = []
@@ -211,6 +281,13 @@ class OccamExecution(QObject):
             if error == QProcess.ProcessError.FailedToStart else None
         )
         self.virtual_process = process
+        self.debug_active = debug
+        self.debug_paused = False
+        self.debug_continuous = False
+        self.debug_input.clear()
+        self.debug_snapshot.clear()
+        if debug:
+            process.readyReadStandardOutput.connect(lambda: self.read_debug_output(process))
         self.virtual_registers.clear()
         self.virtual_links.clear()
         self.refresh_telemetry()
@@ -218,28 +295,36 @@ class OccamExecution(QObject):
         self.sync_actions()
         self.window.output_dock.show()
         self.window.console.appendPlainText(f"Rede virtual T425: {len(nodes)} nó(s), {rounds} rodadas.")
-        arguments = ["--root-bootstrap"] if root_bootstrap else []
+        arguments = ["--debug"] if debug else []
+        if root_bootstrap:
+            arguments.append("--root-bootstrap")
         process.start(str(runner), [*arguments, str(topology), str(rounds), *images])
 
     def finish_virtual(self, process, report, code, exit_status):
         if process is not self.virtual_process:
             return
-        output = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace")
+        if self.debug_active:
+            self.debug_continuous = False
+            self.read_debug_output(process)
+            output = "\n".join(self.debug_snapshot)
+            if self.debug_input:
+                output += "\n" + self.debug_input.decode("utf-8", errors="replace")
+        else:
+            output = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace")
         if not output and exit_status == QProcess.ExitStatus.CrashExit:
             output = process.errorString()
         if process.property("cancelled"):
             result = "CANCELLED"
         elif exit_status == QProcess.ExitStatus.NormalExit and code == 0:
             result = "SUCCESS"
-            node_ids = process.property("node_ids")
-            self.virtual_boot_node = node_ids[0]
-            self.virtual_registers = self.parse_registers(output, node_ids)
-            self.virtual_links = self.parse_links(output, node_ids)
-            self.refresh_telemetry()
+            self.debug_active = False
+            self.apply_virtual_snapshot(process, output)
         else:
             result = "FAILED"
 
         self.virtual_process = None
+        self.debug_active = False
+        self.debug_paused = False
         process.deleteLater()
         self.sync_actions()
         self.window.console.appendPlainText(output.rstrip())
@@ -302,7 +387,9 @@ class OccamExecution(QObject):
                 item.control.set_run_statistics(self.run_statistics if not node else None)
         elif item.kind == "CoreDebugger":
             node = item.properties.get("NodeID") or self.virtual_boot_node
-            item.control.set_registers(node, self.virtual_registers.get(node))
+            item.control.set_registers(
+                node, self.virtual_registers.get(node), debugging=self.debug_active,
+            )
 
     def update_monitors(self, statistics):
         self.run_statistics = statistics

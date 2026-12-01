@@ -174,15 +174,53 @@ static void print_link_totals(
     }
 }
 
+static void print_snapshot(
+    const t425_vm_t *vm, ovcl_link_totals_t totals[][T425_VM_LINK_MAX + 1u])
+{
+    for (size_t i = 0; i < vm->count; ++i) {
+        const t425_core_t *core = vm->nodes[i].core;
+        printf("node=%zu IPtr=0x%08" PRIx32 " Wdesc=0x%08" PRIx32
+               " Areg=0x%08" PRIx32 " Breg=0x%08" PRIx32 " Creg=0x%08" PRIx32
+               " MPC=0x%03x MIR=",
+               i, core->cpu.IptrReg, core->cpu.WdescReg,
+               core->cpu.A, core->cpu.B, core->cpu.C, (unsigned)core->microsequencer.mpc);
+        for (size_t bit = 0; bit < T425_CROM_BITS; ++bit)
+            putchar(core->microsequencer.mir.bit[bit] ? '1' : '0');
+        printf(" instructions=%" PRIu64 " cpu_error=%u\n",
+               core->instructions, (unsigned)core->cpu.error);
+
+    }
+    print_link_totals(vm, totals);
+}
+
+static unsigned debug_batch(uint64_t rounds)
+{
+    char line[24];
+    printf("OVCL_DEBUG_PAUSED round=%" PRIu64 "\n", rounds);
+    fflush(stdout);
+    if (!fgets(line, sizeof line, stdin))
+        return 0;
+    if (strcmp(line, "step\n") == 0)
+        return 1;
+    if (strcmp(line, "continue\n") == 0)
+        return 128;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    const bool debug = argc > 1 && strcmp(argv[1], "--debug") == 0;
+    if (debug) {
+        ++argv;
+        --argc;
+    }
     const bool root_bootstrap = argc > 1 && strcmp(argv[1], "--root-bootstrap") == 0;
     if (root_bootstrap) {
         ++argv;
         --argc;
     }
     if (argc < 4 || argc - 3 > (int)T425_VM_NODE_MAX + 1) {
-        fputs("usage: ovcl-t425-vm [--root-bootstrap] topology.t425vm rounds node0 [node1.bin ...]\n", stderr);
+        fputs("usage: ovcl-t425-vm [--debug] [--root-bootstrap] topology.t425vm rounds node0 [node1.bin ...]\n", stderr);
         return 2;
     }
     char *end;
@@ -266,7 +304,19 @@ int main(int argc, char **argv)
 
     ovcl_link_totals_t totals[T425_VM_NODE_MAX + 1u][T425_VM_LINK_MAX + 1u] = {0};
     status = 0;
+    unsigned remaining = 0;
     for (uintmax_t i = 0; i < rounds && status == 0; ++i) {
+        if (debug && remaining == 0) {
+            print_snapshot(&vm, totals);
+            remaining = debug_batch(exec.rounds);
+            if (!remaining) {
+                fputs("debug session ended before the requested rounds\n", stderr);
+                status = 1;
+                break;
+            }
+        }
+        if (debug)
+            --remaining;
         if (root_bootstrap && !stream_boot_byte(&root)) {
             fputs("cannot stream boot input after the first block\n", stderr);
             status = 1;
@@ -286,21 +336,10 @@ int main(int argc, char **argv)
         }
         sample_link_slots(&vm, totals, true);
     }
-    for (size_t i = 0; i < count; ++i) {
-        const t425_core_t *core = cores[i];
-        printf("node=%zu IPtr=0x%08" PRIx32 " Wdesc=0x%08" PRIx32
-               " Areg=0x%08" PRIx32 " Breg=0x%08" PRIx32 " Creg=0x%08" PRIx32
-               " MPC=0x%03x MIR=",
-               i, core->cpu.IptrReg, core->cpu.WdescReg,
-               core->cpu.A, core->cpu.B, core->cpu.C, (unsigned)core->microsequencer.mpc);
-        for (size_t bit = 0; bit < T425_CROM_BITS; ++bit)
-            putchar(core->microsequencer.mir.bit[bit] ? '1' : '0');
-        printf(" instructions=%" PRIu64 " cpu_error=%u\n",
-               core->instructions, (unsigned)core->cpu.error);
-        if (core->cpu.error)
+    print_snapshot(&vm, totals);
+    for (size_t i = 0; i < count; ++i)
+        if (cores[i]->cpu.error)
             status = 1;
-    }
-    print_link_totals(&vm, totals);
     if (root_bootstrap) {
         if (root.next_byte != EOF || !t425_vm_host_adapter_write_ready(&root.adapter)) {
             fputs("root left unread boot input at the end of the run\n", stderr);
