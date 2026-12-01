@@ -149,12 +149,20 @@ class Controller:
                     if sha(target) != identity['inputs'][name]:
                         raise RuntimeError('Entrada mudou durante o snapshot: ' + name)
                 m = self.project.module
+                link_args = ['ILINK.BTL', '/ta', m + '.tah', *self.project.libraries, '/f', 'occama.lnk']
+                primary_entry = ['/me', self.project.entry_procedure] if self.project.additional_entry_procedures else []
                 stages = [
                     ('OC', ['OC.BTL', self.project.source[:-4], '/ta', '/h', '/o', m + '.tah'], m + '.tah', 4800),
                     ('ILIST', ['ILIST.BTL', '/t', '/o', m + '-tah.lst', m + '.tah'], m + '-tah.lst', 900),
-                    ('ILINK', ['ILINK.BTL', '/ta', m + '.tah', *self.project.libraries, '/f', 'occama.lnk', '/o', m + '.cah'], m + '.cah', 900),
+                    ('ILINK', [*link_args, *primary_entry, '/o', m + '.cah'], m + '.cah', 900),
+                ]
+                for entry in self.project.additional_entry_procedures:
+                    artifact = entry + '.cah'
+                    stages.append(('ILINK_' + entry, [*link_args, '/me', entry, '/o', artifact], artifact, 900))
+                stages.extend([
                     ('OCCONF', ['OCCONF.BTL', self.project.configuration, '/o', m + '.cfb'], m + '.cfb', 900),
-                    ('ICOLLECT', ['ICOLLECT.BTL', m + '.cfb', '/o', m + '-new.btl'], m + '-new.btl', 900)]
+                    ('ICOLLECT', ['ICOLLECT.BTL', m + '.cfb', '/o', m + '-new.btl'], m + '-new.btl', 900),
+                ])
             else:
                 image = self.verified_image()
                 work = image.parent

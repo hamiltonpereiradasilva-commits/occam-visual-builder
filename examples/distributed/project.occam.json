@@ -7,5 +7,6 @@
   "configuration": "network.pgm",
   "libraries": ["hostio.lib", "convert.lib"],
   "extra_libraries": {},
-  "entry_procedure": "network"
+  "entry_procedure": "network",
+  "additional_entry_procedures": ["worker"]
 }

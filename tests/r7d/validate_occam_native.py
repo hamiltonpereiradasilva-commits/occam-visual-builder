@@ -234,7 +234,9 @@ def main():
             print("Compilando pelo botão Build da RAD/OVCL…", flush=True)
             wait_for_operation(
                 app, execution, execution.toolbar_actions["Build"],
-                ("OC", "ILIST", "ILINK", "OCCONF", "ICOLLECT"),
+                ("OC", "ILIST", "ILINK",
+                 *(f"ILINK_{entry}" for entry in copied.additional_entry_procedures),
+                 "OCCONF", "ICOLLECT"),
                 args.build_timeout, report, errors,
             )
             if args.distributed_runner:

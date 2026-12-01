@@ -178,6 +178,11 @@ INMOS e o formulário RAD/OVCL. O `network.pgm` e o formulário ligam
 o Link1 do T425 raiz ao Link2 do secundário. O Link0 da raiz é reservado
 ao host.
 
+O projeto usa `additional_entry_procedures` para gerar uma unidade
+ligada por procedimento. O ILINK escolhe `network` como entrada de
+`network.cah` e `worker` como entrada de `worker.cah`. O OCCONF usa
+as duas unidades para configurar os processadores.
+
 No formulário, `BootMode=PROJECT` na raiz usa a última imagem
 verificada do projeto aberto. Depois de alterar os fontes ou a
 configuração, use **Build** para gerar uma nova imagem. Com

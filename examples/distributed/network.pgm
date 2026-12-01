@@ -18,6 +18,7 @@ MAPPING
 
 #INCLUDE "hostio.inc"
 #USE "network.cah"
+#USE "worker.cah"
 CONFIG
   CHAN OF SP fs, ts :
   PLACE fs, ts ON hostlink :

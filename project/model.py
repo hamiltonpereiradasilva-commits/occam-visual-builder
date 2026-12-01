@@ -36,6 +36,7 @@ class Project:
     extra_libraries: dict = field(default_factory=dict)
     entry_procedure: str = 'hello'
     visual_document: dict | None = None
+    additional_entry_procedures: list[str] = field(default_factory=list)
 
     def __post_init__(self):
         self.path = Path(self.path).resolve()
@@ -45,6 +46,18 @@ class Project:
             self.file(name)
         if self.libraries[:2] != ['hostio.lib', 'convert.lib']:
             raise ValueError('Preserve hostio.lib e convert.lib nessa ordem.')
+        entries = self.additional_entry_procedures
+        if not isinstance(entries, list):
+            raise ValueError('As entradas OCCAM adicionais devem ser uma lista.')
+        if entries:
+            for entry in [self.entry_procedure, *entries]:
+                if not isinstance(entry, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9.]*', entry):
+                    raise ValueError('Nome de procedimento OCCAM inválido.')
+            unit_names = {self.module.lower()}
+            for entry in entries:
+                if entry == self.entry_procedure or entry.lower() in unit_names:
+                    raise ValueError(f'A entrada adicional conflita com outra unidade: {entry}')
+                unit_names.add(entry.lower())
 
     @property
     def root(self): return self.path.parent
@@ -70,6 +83,8 @@ class Project:
                 'name': self.name, 'target': self.target, 'source': self.source,
                 'configuration': self.configuration, 'libraries': self.libraries,
                 'extra_libraries': self.extra_libraries, 'entry_procedure': self.entry_procedure,
+                **({'additional_entry_procedures': self.additional_entry_procedures}
+                   if self.additional_entry_procedures else {}),
                 **({'visual_document': self.visual_document} if self.visual_document else {})}
 
     def save(self): atomic_json(self.path, self.data())
@@ -191,7 +206,8 @@ class Project:
                 q = stage / 'libraries' / lib; q.parent.mkdir(exist_ok=True); shutil.copy2(source, q)
                 extras[lib] = 'libraries/' + lib
             new = Project(stage / self.path.name, name, self.source, self.configuration,
-                          self.target, list(self.libraries), extras, self.entry_procedure, self.visual_document)
+                          self.target, list(self.libraries), extras, self.entry_procedure, self.visual_document,
+                          additional_entry_procedures=list(self.additional_entry_procedures))
             new.save()
             if existed: folder.rmdir()
             os.replace(stage, folder)
