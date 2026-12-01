@@ -159,8 +159,21 @@ O executor inicializa o adaptador de recepção por core e sinaliza
 a conclusão do DMA de saída ao escalonador. O commit `d2dd31c`
 passou no Mac com `OVCL_VM_PROGRAM_LINK=PASS`.
 
+## CoreDebugger
+
+Insira um **CoreDebugger** no Designer e preencha `NodeID` no Inspetor
+para acompanhar um nó específico. Se o campo ficar vazio, o painel
+mostra o nó definido em `BootNode`. Ao concluir Run com sucesso, o
+painel mostra os valores finais de IPtr, Wdesc, Areg, Breg, Creg, MPC
+e os 118 bits da MIR. Os valores também constam no relatório da VM.
+
+O painel exibe o estado final. Pontos de parada, execução passo a passo
+e leitura da memória durante a execução ainda precisam de suporte no
+executor. O teste automatizado confere os registradores de dois nós e
+emite `OVCL_COREDEBUGGER=PASS`.
+
 ## Pendências
 
 - Integrar o boot distribuído de projetos INMOS à topologia salva.
-- Adicionar telemetria por porta ao LinkMonitor e registradores ao CoreDebugger.
+- Adicionar telemetria por porta ao LinkMonitor e depuração interativa ao CoreDebugger.
 - Homologar a conexão física e os eventos do LinkUSB de ponta a ponta.

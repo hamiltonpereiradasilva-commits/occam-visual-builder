@@ -35,6 +35,12 @@ def main():
         "DestinationLink": 2,
     })
 
+    root_debugger = canvas.add_component("CoreDebugger", 24, 120)
+    receiver_debugger = canvas.add_component("CoreDebugger", 266, 120)
+    receiver_id = receiver.properties["NodeID"]
+    receiver_debugger.update_properties({"NodeID": receiver_id})
+    assert root_debugger.control.backend_status == "UNBOUND"
+
     execution = window.occam_execution
     execution.virtual_runner = str(report / "ovcl-t425-vm")
     errors = []
@@ -67,6 +73,13 @@ def main():
     assert "run virtual: SUCCESS" in output, output
     assert "run virtual: SUCCESS" in window.console.toPlainText()
     assert not execution.toolbar_actions["Stop"].isEnabled()
+    assert root_debugger.control.telemetry()["Areg"] == "0x0000002a"
+    assert receiver_debugger.control.telemetry()["Areg"] == "0x0000005a"
+    assert receiver_debugger.control.backend_status == f"Estado final · {receiver_id}"
+    assert len(receiver_debugger.control.telemetry()["MIR"]) == 118
+    assert receiver_debugger.control.telemetry()["MPC"].startswith("0x")
+    assert receiver_debugger.control.table.item(2, 1).text() == "0x0000005a"
+    print("OVCL_COREDEBUGGER=PASS")
     window.close()
     print("OVCL_VIRTUAL_ROOT_BOOT=PASS" if source.endswith(".boot") else "OVCL_VIRTUAL_RUN=PASS")
 

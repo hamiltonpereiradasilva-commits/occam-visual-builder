@@ -18,7 +18,7 @@ TRANSPUTER_SCHEMA = {'Memory': (('NodeID', 'identifier', 'Node0'),
              ('Link1', 'string', ''),
              ('LinkSpeedMbps', 'integer', 10)),
  'LinkMonitor': (),
- 'CoreDebugger': ()}
+ 'CoreDebugger': (('NodeID', 'identifier', ''),)}
 
 TRANSPUTER_READONLY = {'Memory': (),
  'Process': (),

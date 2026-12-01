@@ -239,6 +239,22 @@ class CoreDebuggerControl(TelemetryPanel):
                 "MIR",
             ),
         )
+        self.set_registers(None, None)
+
+    def set_registers(self, node, registers):
+        self._telemetry = {key: (registers or {}).get(key) for key in self._fields}
+        self.status_label.setText(f"Estado final · {node}" if registers else "UNBOUND")
+        for row, value in enumerate(self._telemetry.values()):
+            item = self.table.item(row, 1)
+            item.setText(value if value is not None else "—")
+            item.setToolTip(value or "")
+
+    @property
+    def backend_status(self):
+        return self.status_label.text()
+
+    def telemetry(self):
+        return dict(self._telemetry)
 
     def sizeHint(self):
         return QSize(240, 235)

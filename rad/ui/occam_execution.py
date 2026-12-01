@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 from queue import Empty
+import re
 import tempfile
 
 from PySide6.QtCore import QObject, QProcess, QTimer
@@ -21,9 +22,12 @@ class OccamExecution(QObject):
         self.virtual_process = None
         self.virtual_runner = os.environ.get("OCCAM_VM_RUNNER", "")
         self.run_statistics = None
+        self.virtual_registers = {}
+        self.virtual_boot_node = ""
         window.target_selector.setItemText(0, "Virtual — T425-SIM")
         window.target_selector.addItem("Físico — LinkUSB")
         window.canvas.added.connect(self.refresh_monitor)
+        window.canvas.history_changed.connect(self.refresh_debuggers)
 
         menu = window.menuBar().addMenu("Execução OCCAM")
         self.open_action = menu.addAction("Abrir projeto OCCAM…", self.open_project)
@@ -84,6 +88,8 @@ class OccamExecution(QObject):
             return False
 
         self.controller = controller
+        self.virtual_registers.clear()
+        self.refresh_debuggers()
         self.update_monitors(None)
         self.window.console.appendPlainText(f"Projeto OCCAM: {controller.project.name}")
         self.window.statusBar().showMessage(f"Projeto aberto: {controller.project.name}")
@@ -192,6 +198,7 @@ class OccamExecution(QObject):
             return
 
         process = QProcess(self)
+        process.setProperty("node_ids", [node["properties"]["NodeID"] for node in nodes])
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         process.finished.connect(lambda code, status: self.finish_virtual(process, report, code, status))
         process.errorOccurred.connect(
@@ -199,6 +206,8 @@ class OccamExecution(QObject):
             if error == QProcess.ProcessError.FailedToStart else None
         )
         self.virtual_process = process
+        self.virtual_registers.clear()
+        self.refresh_debuggers()
         self.update_monitors(None)
         self.sync_actions()
         self.window.output_dock.show()
@@ -216,6 +225,10 @@ class OccamExecution(QObject):
             result = "CANCELLED"
         elif exit_status == QProcess.ExitStatus.NormalExit and code == 0:
             result = "SUCCESS"
+            node_ids = process.property("node_ids")
+            self.virtual_boot_node = node_ids[0]
+            self.virtual_registers = self.parse_registers(output, node_ids)
+            self.refresh_debuggers()
         else:
             result = "FAILED"
 
@@ -232,9 +245,39 @@ class OccamExecution(QObject):
         except OSError as error:
             self.report_error(error)
 
+    @staticmethod
+    def parse_registers(output, node_ids):
+        register_names = ("IPtr", "Wdesc", "Areg", "Breg", "Creg", "MPC", "MIR")
+        by_id = {}
+        for line in output.splitlines():
+            match = re.fullmatch(r"node=(\d{1,3}) (.+) instructions=\d+ cpu_error=0", line)
+            if match is None:
+                continue
+            index = int(match[1])
+            if index >= len(node_ids):
+                continue
+            values = dict(re.findall(r"(\w+)=([^ ]+)", match[2]))
+            record = {}
+            for name in register_names:
+                value = values.get(name, "")
+                pattern = r"[01]{118}" if name == "MIR" else r"0x[0-9A-Fa-f]{1,8}"
+                if re.fullmatch(pattern, value):
+                    record[name] = value
+            if all(name in record for name in register_names[:5]):
+                by_id[index] = record
+        return {node_ids[index]: by_id[index] for index in sorted(by_id)}
+
+    def refresh_debuggers(self):
+        for item in self.window.canvas.items:
+            if item.kind == "CoreDebugger":
+                self.refresh_monitor(item)
+
     def refresh_monitor(self, item):
         if item.kind == "LinkMonitor":
             item.control.set_run_statistics(self.run_statistics)
+        elif item.kind == "CoreDebugger":
+            node = item.properties.get("NodeID") or self.virtual_boot_node
+            item.control.set_registers(node, self.virtual_registers.get(node))
 
     def update_monitors(self, statistics):
         self.run_statistics = statistics

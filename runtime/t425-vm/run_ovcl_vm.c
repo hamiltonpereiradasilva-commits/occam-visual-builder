@@ -245,9 +245,13 @@ int main(int argc, char **argv)
         const t425_core_t *core = cores[i];
         printf("node=%zu IPtr=0x%08" PRIx32 " Wdesc=0x%08" PRIx32
                " Areg=0x%08" PRIx32 " Breg=0x%08" PRIx32 " Creg=0x%08" PRIx32
-               " instructions=%" PRIu64 " cpu_error=%u\n",
+               " MPC=0x%03x MIR=",
                i, core->cpu.IptrReg, core->cpu.WdescReg,
-               core->cpu.A, core->cpu.B, core->cpu.C, core->instructions, (unsigned)core->cpu.error);
+               core->cpu.A, core->cpu.B, core->cpu.C, (unsigned)core->microsequencer.mpc);
+        for (size_t bit = 0; bit < T425_CROM_BITS; ++bit)
+            putchar(core->microsequencer.mir.bit[bit] ? '1' : '0');
+        printf(" instructions=%" PRIu64 " cpu_error=%u\n",
+               core->instructions, (unsigned)core->cpu.error);
         if (core->cpu.error)
             status = 1;
     }
