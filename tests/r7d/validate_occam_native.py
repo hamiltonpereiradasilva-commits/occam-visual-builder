@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+import re
 import sys
 import time
 from unittest.mock import patch
@@ -30,6 +31,8 @@ def wait_for_operation(app, execution, action, stages, timeout, report, errors):
             controller.stop()
             controller.wait(timeout=15)
         execution.poll()
+        while not controller.busy and not controller.events.empty():
+            execution.poll()
         report.write_text(execution.window.console.toPlainText(), encoding="utf-8")
 
     result = controller.last_result
@@ -46,6 +49,32 @@ def wait_for_operation(app, execution, action, stages, timeout, report, errors):
         raise RuntimeError(f"Etapas esperadas {stages}, obtidas {actual}.")
     print(f"{action.text()}=PASS ({', '.join(actual)})", flush=True)
     return result
+
+
+def validate_link_monitor(monitor, stderr):
+    final_lines = re.findall(
+        r"^T425SIM_FINAL ([^\n]+)$",
+        stderr.read_text(encoding="utf-8", errors="replace"),
+        re.MULTILINE,
+    )
+    if not final_lines:
+        raise RuntimeError(f"Estatísticas finais ausentes em {stderr}.")
+    counters = dict(re.findall(r"\b(tx|ack)=(\d+)\b", final_lines[-1]))
+    if set(counters) != {"tx", "ack"}:
+        raise RuntimeError(f"Contadores TX e ACK ausentes em {stderr}.")
+    expected = {
+        "TXCount": int(counters["tx"]),
+        "RXCount": None,
+        "ACKCount": int(counters["ack"]),
+    }
+    actual = {
+        monitor.table.item(row, 0).text(): monitor.table.item(row, 1).text()
+        for row in range(monitor.table.rowCount())
+    }
+    displayed = {key: "—" if value is None else str(value) for key, value in expected.items()}
+    if monitor.telemetry() != expected or actual != displayed:
+        raise RuntimeError(f"LinkMonitor diverge dos contadores nativos: {actual}.")
+    print(f"OVCL_LINKMONITOR_NATIVE=PASS (TX={counters['tx']}, ACK={counters['ack']})")
 
 
 def validate_stop(app, execution, report, errors):
@@ -137,6 +166,7 @@ def main():
                 ("OC", "ILIST", "ILINK", "OCCONF", "ICOLLECT"),
                 args.build_timeout, report, errors,
             )
+            monitor = window.canvas.add_component("LinkMonitor", 24, 24).control
             print("Executando pelo botão Run da RAD/OVCL…", flush=True)
             result = wait_for_operation(
                 app, execution, execution.toolbar_actions["Run"], ("RUN",), 150, report, errors,
@@ -145,6 +175,8 @@ def main():
             if args.expect_stdout is not None:
                 if args.expect_stdout not in stdout.read_text(errors="replace"):
                     raise RuntimeError(f"Saída esperada ausente. Veja {stdout}")
+            stderr = Path(result["stages"][0]["logs"]["stderr"]["path"])
+            validate_link_monitor(monitor, stderr)
             print("OVCL_OCCAM_NATIVE=PASS")
             print(f"Relatórios em {args.report_dir}")
         finally:

@@ -60,7 +60,9 @@ e o caminho do arquivo `project.occam.json` como argumentos.
 Ao concluir Run com sucesso, o LinkMonitor mostra os totais de transmissão
 e confirmação informados pelo T425-SIM. Os valores são da execução inteira.
 O runtime atual não informa recepção ou contadores por porta. Os valores
-são limpos ao abrir outro projeto ou iniciar outra execução.
+são limpos ao abrir outro projeto ou iniciar outra execução. O teste
+nativo compara a tabela com o resumo final do simulador e emite
+`OVCL_LINKMONITOR_NATIVE=PASS` quando os valores conferem.
 
 ## Pendências
 
