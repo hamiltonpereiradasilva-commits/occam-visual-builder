@@ -1,0 +1,41 @@
+#include <assert.h>
+#include <string.h>
+#include "ovcl_topology.h"
+
+int main(int argc, char **argv)
+{
+    assert(argc == 2);
+    static t425_core_t a, b;
+    t425_core_t *cores[] = {&a, &b};
+    t425_vm_t vm = {0};
+    t425_vm_endpoint_t host = {99, 3}, peer;
+    const t425_vm_endpoint_t port = {0, 1};
+    FILE *file = fopen(argv[1], "r");
+    assert(file);
+    assert(ovcl_load_topology(file, cores, 2, &vm, &host));
+    assert(host.node == 0 && host.link == 0);
+    assert(t425_vm_find_node(&vm, 0)->core == &a);
+    assert(t425_vm_find_node(&vm, 1)->core == &b);
+    assert(t425_vm_get_peer(&vm, port, &peer));
+    assert(peer.node == 1 && peer.link == 2);
+    t425_vm_destroy(&vm);
+    fclose(file);
+
+    const char *invalid[] = {
+        "link 0 0 1 2\n", "link 0 1 1 2\nlink 0 1 1 3\n",
+        "link 0 4 1 2\n", "link 65536 1 1 2\n", "link 0 1 1 2 junk\n",
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        file = tmpfile();
+        assert(file);
+        fprintf(file, "OVCL-T425-VM 1\nnodes 2\n%s", invalid[i]);
+        rewind(file);
+        host = (t425_vm_endpoint_t){99, 3};
+        assert(!ovcl_load_topology(file, cores, 2, &vm, &host));
+        assert(vm.count == 0 && vm.nodes == NULL);
+        assert(host.node == 99 && host.link == 3);
+        fclose(file);
+    }
+    puts("T425_VM_CONNECTIONS=PASS");
+    return 0;
+}

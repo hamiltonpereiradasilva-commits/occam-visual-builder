@@ -1,6 +1,9 @@
-from rad.components.factory import ComponentFactory
-from rad.components.topology import topology_summary
+from pathlib import Path
 import sys
+
+from project.files import atomic_bytes
+from rad.components.factory import ComponentFactory
+from rad.components.topology import topology_summary, virtual_topology_manifest
 
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QIcon, QAction
@@ -8,7 +11,7 @@ from PySide6.QtWidgets import (
     QApplication, QWidget, QHBoxLayout,
     QVBoxLayout, QScrollArea, QToolButton,
     QDialog, QLabel, QTableWidget,
-    QTableWidgetItem, QDialogButtonBox, QMessageBox,
+    QTableWidgetItem, QDialogButtonBox, QFileDialog, QMessageBox,
 )
 
 from rad.ui import main_window as base
@@ -165,6 +168,7 @@ class OVCLWindow(CompactWindow):
 
         menu.addAction(self.catalog_action)
         menu.addAction("Verificar topologia Transputer", self.show_topology)
+        menu.addAction("Exportar ligações da VM T425…", self.export_virtual_topology)
 
         self.catalog_action.setChecked(True)
 
@@ -228,6 +232,25 @@ class OVCLWindow(CompactWindow):
         elif lines:
             dialog.setInformativeText("Referências e portas sem conflitos.")
         dialog.exec()
+
+    def export_virtual_topology(self):
+        try:
+            manifest = virtual_topology_manifest(self.canvas.snapshot()["components"])
+        except ValueError as error:
+            QMessageBox.warning(self, "Topologia virtual", str(error))
+            return
+
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Exportar ligações da VM T425", str(Path.home() / "Downloads" / "rede.t425vm"),
+            "Topologia T425 (*.t425vm)",
+        )
+        if path:
+            try:
+                atomic_bytes(Path(path), manifest.encode("ascii"))
+            except OSError as error:
+                QMessageBox.warning(self, "Topologia virtual", str(error))
+                return
+            self.statusBar().showMessage(f"Topologia virtual exportada: {path}")
 
     def show_component_spec(self, name):
 

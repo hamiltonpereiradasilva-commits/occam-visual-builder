@@ -120,3 +120,39 @@ def topology_summary(components):
                 problems.append(f"{name}: {field} referencia o nó inexistente {target}.")
 
     return lines, problems
+
+
+def virtual_topology_manifest(components):
+    """Serialize the connections for the T425 VM loader."""
+    nodes = [obj for obj in components if obj["kind"] in NODE_KINDS]
+    networks = [obj["properties"] for obj in components if obj["kind"] == "TransputerNetwork"]
+    if len(networks) != 1:
+        raise ValueError("Adicione exatamente um componente TransputerNetwork.")
+    if networks[0].get("NetworkMode", "VIRTUAL") != "VIRTUAL":
+        raise ValueError("Selecione VIRTUAL em NetworkMode.")
+    if not 1 <= len(nodes) <= 201:
+        raise ValueError("A máquina virtual aceita de 1 a 201 nós.")
+    if any(obj["kind"] != "T425" for obj in nodes):
+        raise ValueError("O carregador virtual atual oferece apenas o core T425.")
+    if any(obj["kind"] in ("C004Switch", "LinkUSB") for obj in components):
+        raise ValueError("A exportação virtual requer uma rede inteiramente emulada.")
+    _, problems = topology_summary(components)
+    if problems:
+        raise ValueError("\n".join(problems))
+
+    # Node zero receives the host connection on its architectural Link0.
+    boot = networks[0]["BootNode"]
+    names = [boot, *sorted(obj["properties"]["NodeID"] for obj in nodes
+                           if obj["properties"]["NodeID"] != boot)]
+    ids = {name: index for index, name in enumerate(names)}
+    lines = ["OVCL-T425-VM 1", f"nodes {len(names)}"]
+    for obj in components:
+        if obj["kind"] != "Link":
+            continue
+        p = obj["properties"]
+        a = (ids[p["SourceNode"]], p["SourceLink"])
+        b = (ids[p["DestinationNode"]], p["DestinationLink"])
+        if (0, 0) in (a, b):
+            raise ValueError("Reserve Link0 do nó de boot para o host.")
+        lines.append(f"link {a[0]} {a[1]} {b[0]} {b[1]}")
+    return "\n".join(lines) + "\n"

@@ -80,6 +80,21 @@ O runtime atual executa um core T425 na via virtual. A inicialização
 de vários cores a partir de um formulário e a execução de modelos T800
 e T805 dependem dos respectivos backends.
 
+### Ligações da rede virtual
+
+Em **OVCL → Exportar ligações da VM T425**, exporte a rede virtual como
+`.t425vm`. O arquivo representa nós e conexões, com IDs administrativos
+de 0 a 200. O nó selecionado em `BootNode` recebe o ID 0. Seu Link0 é
+reservado ao host. Parâmetros como frequência, memória e imagens de boot
+continuam registrados no formulário.
+
+O carregador em `runtime/t425-vm/ovcl_topology.c` recebe os cores T425
+inicializados pelo chamador e monta a topologia pela API nativa da VM.
+O executável homologado ainda usa sua inicialização de um único nó.
+O teste `runtime/t425-vm/test_ovcl_topology.c` usa a implementação
+`t425_vm_topology.c` da distribuição do T425-SIM e um manifesto de dois
+nós com a conexão `link 0 1 1 2`.
+
 ## Pendências
 
 - Integrar a topologia salva à execução no runtime.
