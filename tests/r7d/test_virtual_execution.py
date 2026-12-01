@@ -1,0 +1,72 @@
+"""Exercise the normal Run action with the native T425 VM runner."""
+
+from pathlib import Path
+import sys
+import time
+from unittest.mock import patch
+
+from PySide6.QtWidgets import QApplication
+
+from rad.ui.ovcl_window import OVCLWindow
+
+
+def main():
+    report = Path(sys.argv[1]).resolve()
+    app = QApplication([])
+    window = OVCLWindow()
+    canvas = window.canvas
+    snapshot = canvas.snapshot()
+    snapshot["components"] = []
+    canvas.restore(snapshot)
+    window.form_path = report / "rede.ovcl.json"
+
+    receiver = canvas.add_component("T425", 24, 24)
+    sender = canvas.add_component("T425", 180, 24)
+    receiver.update_properties({"BootSource": "recepcao.bin"})
+    sender.update_properties({"BootSource": "envio.bin"})
+    network = canvas.add_component("TransputerNetwork", 24, 120)
+    network.update_properties({"BootNode": sender.properties["NodeID"]})
+    link = canvas.add_component("Link", 180, 120)
+    link.update_properties({
+        "SourceNode": sender.properties["NodeID"],
+        "SourceLink": 1,
+        "DestinationNode": receiver.properties["NodeID"],
+        "DestinationLink": 2,
+    })
+
+    execution = window.occam_execution
+    execution.virtual_runner = str(report / "ovcl-t425-vm")
+    errors = []
+    execution.report_error = errors.append
+    with (
+        patch("rad.ui.occam_execution.Path.home", return_value=report),
+        patch("rad.ui.occam_execution.QInputDialog.getInt", return_value=(2000, True)),
+    ):
+        execution.toolbar_actions["Run"].trigger()
+        assert execution.busy, errors
+        assert execution.toolbar_actions["Stop"].isEnabled()
+        deadline = time.monotonic() + 20
+        while execution.busy and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+
+    if execution.busy:
+        process = execution.virtual_process
+        execution.stop()
+        process.waitForFinished(2000)
+        raise AssertionError("A execução da VM não terminou.")
+    assert not errors, errors
+    logs = list((report / "Downloads").glob("occam-rede-*/execucao.log"))
+    assert len(logs) == 1, logs
+    output = logs[0].read_text(encoding="utf-8")
+    assert "node=0 " in output and "Areg=0x0000002a" in output.splitlines()[0], output
+    assert "node=1 " in output and "Areg=0x0000005a" in output.splitlines()[1], output
+    assert "run virtual: SUCCESS" in output, output
+    assert "run virtual: SUCCESS" in window.console.toPlainText()
+    assert not execution.toolbar_actions["Stop"].isEnabled()
+    window.close()
+    print("OVCL_VIRTUAL_RUN=PASS")
+
+
+if __name__ == "__main__":
+    main()

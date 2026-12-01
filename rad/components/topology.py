@@ -124,6 +124,12 @@ def topology_summary(components):
 
 def virtual_topology_manifest(components):
     """Serialize the connections for the T425 VM loader."""
+    manifest, _ = virtual_topology_inputs(components)
+    return manifest
+
+
+def virtual_topology_inputs(components):
+    """Return the manifest and the nodes in native VM ID order."""
     nodes = [obj for obj in components if obj["kind"] in NODE_KINDS]
     networks = [obj["properties"] for obj in components if obj["kind"] == "TransputerNetwork"]
     if len(networks) != 1:
@@ -142,10 +148,11 @@ def virtual_topology_manifest(components):
 
     # Node zero receives the host connection on its architectural Link0.
     boot = networks[0]["BootNode"]
-    names = [boot, *sorted(obj["properties"]["NodeID"] for obj in nodes
-                           if obj["properties"]["NodeID"] != boot)]
-    ids = {name: index for index, name in enumerate(names)}
-    lines = ["OVCL-T425-VM 1", f"nodes {len(names)}"]
+    nodes.sort(key=lambda obj: (
+        obj["properties"]["NodeID"] != boot, obj["properties"]["NodeID"],
+    ))
+    ids = {node["properties"]["NodeID"]: index for index, node in enumerate(nodes)}
+    lines = ["OVCL-T425-VM 1", f"nodes {len(nodes)}"]
     for obj in components:
         if obj["kind"] != "Link":
             continue
@@ -155,4 +162,4 @@ def virtual_topology_manifest(components):
         if (0, 0) in (a, b):
             raise ValueError("Reserve Link0 do nó de boot para o host.")
         lines.append(f"link {a[0]} {a[1]} {b[0]} {b[1]}")
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n", nodes

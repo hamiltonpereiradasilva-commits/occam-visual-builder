@@ -62,3 +62,7 @@ grep -q '^node=0 .*Areg=0x0000002a .*cpu_error=0$' "$report/programas.log"
 grep -q '^node=1 .*Areg=0x0000005a .*cpu_error=0$' "$report/programas.log"
 grep -qx 'OVCL_T425_VM=PASS rounds=2000' "$report/programas.log"
 printf 'OVCL_VM_PROGRAM_LINK=PASS\n'
+
+QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
+    "$root/tests/r7d/test_virtual_execution.py" "$report" | tee "$report/rad-ovcl.log"
+grep -qx 'OVCL_VIRTUAL_RUN=PASS' "$report/rad-ovcl.log"

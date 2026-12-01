@@ -1,12 +1,15 @@
 """Build and run an OCCAM project using the existing INMOS controller."""
 
+import os
+from pathlib import Path
 from queue import Empty
+import tempfile
 
-from PySide6.QtCore import QObject, QTimer
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QToolBar
+from PySide6.QtCore import QObject, QProcess, QTimer
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QToolBar
 
 from project.model import Project
-from rad.components.topology import TOPOLOGY_SCHEMA
+from rad.components.topology import TOPOLOGY_SCHEMA, virtual_topology_inputs
 from toolchain.controller import Controller, ProjectBusy, StaleImage, State
 
 
@@ -15,6 +18,8 @@ class OccamExecution(QObject):
         super().__init__(window)
         self.window = window
         self.controller = None
+        self.virtual_process = None
+        self.virtual_runner = os.environ.get("OCCAM_VM_RUNNER", "")
         self.run_statistics = None
         window.target_selector.setItemText(0, "Virtual — T425-SIM")
         window.target_selector.addItem("Físico — LinkUSB")
@@ -47,7 +52,9 @@ class OccamExecution(QObject):
 
     @property
     def busy(self):
-        return self.controller is not None and self.controller.busy
+        return self.virtual_process is not None or (
+            self.controller is not None and self.controller.busy
+        )
 
     def sync_actions(self):
         busy = self.busy
@@ -91,6 +98,9 @@ class OccamExecution(QObject):
         if self.busy:
             return
         if any(item.kind in TOPOLOGY_SCHEMA for item in self.window.canvas.items):
+            if operation == "run" and self.window.target_selector.currentIndex() == 0:
+                self.run_virtual()
+                return
             self.report_error(
                 "O runtime atual executa projetos OCCAM T425 e ainda não recebe "
                 "a topologia Transputer deste formulário."
@@ -119,11 +129,101 @@ class OccamExecution(QObject):
         self.start("run")
 
     def stop(self):
-        if self.busy:
+        if self.virtual_process is not None:
+            self.virtual_process.setProperty("cancelled", True)
+            self.virtual_process.kill()
+        elif self.busy:
             try:
                 self.controller.stop()
             except OSError as error:
                 self.report_error(error)
+
+    def run_virtual(self):
+        try:
+            manifest, nodes = virtual_topology_inputs(self.window.canvas.snapshot()["components"])
+            images = []
+            for node in nodes:
+                properties = node["properties"]
+                source = properties["BootSource"].strip()
+                if not source:
+                    raise ValueError(f"{properties['NodeID']}: informe a imagem de RAM em BootSource.")
+                path = Path(source).expanduser()
+                if not path.is_absolute():
+                    if self.window.form_path is None:
+                        raise ValueError("Salve o formulário ou use caminhos absolutos em BootSource.")
+                    path = self.window.form_path.parent / path
+                if path.suffix.lower() == ".btl":
+                    raise ValueError(f"{properties['NodeID']}: BootSource requer uma imagem de RAM.")
+                if not path.is_file():
+                    raise ValueError(f"{properties['NodeID']}: imagem não encontrada: {path}")
+                images.append(str(path.resolve()))
+
+            if not self.virtual_runner:
+                runner, _ = QFileDialog.getOpenFileName(
+                    self.window, "Selecionar executor ovcl-t425-vm",
+                    str(Path.home() / "Downloads"),
+                )
+                if not runner:
+                    return
+                self.virtual_runner = runner
+            runner = Path(self.virtual_runner).expanduser().resolve()
+            if not runner.is_file() or not os.access(runner, os.X_OK):
+                self.virtual_runner = ""
+                raise ValueError(f"Executor inválido: {runner}")
+
+            rounds, accepted = QInputDialog.getInt(
+                self.window, "Rede virtual T425", "Rodadas da VM", 2000, 1, 1000000,
+            )
+            if not accepted:
+                return
+            downloads = Path.home() / "Downloads"
+            downloads.mkdir(exist_ok=True)
+            report = Path(tempfile.mkdtemp(prefix="occam-rede-", dir=downloads))
+            topology = report / "rede.t425vm"
+            topology.write_bytes(manifest.encode("ascii"))
+        except (OSError, ValueError) as error:
+            self.report_error(error)
+            return
+
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        process.finished.connect(lambda code, status: self.finish_virtual(process, report, code, status))
+        process.errorOccurred.connect(
+            lambda error: self.finish_virtual(process, report, 1, QProcess.ExitStatus.CrashExit)
+            if error == QProcess.ProcessError.FailedToStart else None
+        )
+        self.virtual_process = process
+        self.update_monitors(None)
+        self.sync_actions()
+        self.window.output_dock.show()
+        self.window.console.appendPlainText(f"Rede virtual T425: {len(nodes)} nó(s), {rounds} rodadas.")
+        process.start(str(runner), [str(topology), str(rounds), *images])
+
+    def finish_virtual(self, process, report, code, exit_status):
+        if process is not self.virtual_process:
+            return
+        output = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace")
+        if not output and exit_status == QProcess.ExitStatus.CrashExit:
+            output = process.errorString()
+        if process.property("cancelled"):
+            result = "CANCELLED"
+        elif exit_status == QProcess.ExitStatus.NormalExit and code == 0:
+            result = "SUCCESS"
+        else:
+            result = "FAILED"
+
+        self.virtual_process = None
+        process.deleteLater()
+        self.sync_actions()
+        self.window.console.appendPlainText(output.rstrip())
+        self.window.console.appendPlainText(f"run virtual: {result}")
+        self.window.statusBar().showMessage(f"run virtual: {result}")
+        try:
+            log = report / "execucao.log"
+            log.write_text(output + f"\nrun virtual: {result}\n", encoding="utf-8")
+            self.window.console.appendPlainText(f"Relatório: {log}")
+        except OSError as error:
+            self.report_error(error)
 
     def refresh_monitor(self, item):
         if item.kind == "LinkMonitor":

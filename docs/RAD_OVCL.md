@@ -106,10 +106,15 @@ valor distinto em Areg. O commit `b98aa10` passou no Mac com
 `OVCL_VM_TWO_CORES=PASS`. O relatório inclui IPtr, Wdesc, Areg, Breg e Creg.
 
 O executor recebe uma topologia `.t425vm`, um número de rodadas e uma
-imagem binária de RAM por nó, em ordem de ID. As imagens de RAM
-são programas de instruções para o teste de cores. O boot distribuído
-de imagens INMOS e a integração do executor ao Run da RAD/OVCL
-continuam pendentes.
+imagem binária de RAM por nó, em ordem de ID. Para executar uma rede pelo
+**Run** da RAD/OVCL, selecione **Virtual — T425-SIM**, informe a imagem
+de RAM em `BootSource` de cada T425 e selecione o binário `ovcl-t425-vm`
+gerado pelo script. Caminhos relativos são resolvidos pela pasta do
+formulário salvo. A saída aparece em **Build / Output** e em
+`~/Downloads/occam-rede-*/execucao.log`. **Stop** encerra o processo
+da rede. O teste pela interface emite `OVCL_VIRTUAL_RUN=PASS`.
+
+O boot distribuído de imagens INMOS `.btl` continua pendente.
 
 ### Transporte entre nós
 
@@ -131,10 +136,11 @@ com instruções T425. O nó 0 envia `0x5A` com `OUT` no Link1 e
 registra `0x2A` em Areg para confirmar a retomada. O nó 1 recebe
 pelo Link2 com `IN` e lê o byte de sua memória com `LB`.
 O executor inicializa o adaptador de recepção por core e sinaliza
-a conclusão do DMA de saída ao escalonador.
+a conclusão do DMA de saída ao escalonador. O commit `d2dd31c`
+passou no Mac com `OVCL_VM_PROGRAM_LINK=PASS`.
 
 ## Pendências
 
-- Integrar a topologia salva à execução no runtime.
+- Integrar o boot distribuído de projetos INMOS à topologia salva.
 - Adicionar telemetria por porta ao LinkMonitor e registradores ao CoreDebugger.
 - Homologar a conexão física e os eventos do LinkUSB de ponta a ponta.
