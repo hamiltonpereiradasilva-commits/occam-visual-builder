@@ -137,7 +137,8 @@ pendentes no link.
 
 Para executar uma imagem INMOS pela RAD/OVCL, indique o arquivo
 `.btl` em `BootSource` do nó definido por `BootNode` e acione **Run**
-no alvo virtual. Os demais nós usam imagens de RAM. A saída HOSTIO
+no alvo virtual. Os demais nós podem usar imagens de RAM ou iniciar
+por um link conectado. A saída HOSTIO
 aparece em **Build / Output** e no relatório de execução.
 
 O executor oferece o modo `--hostio`. Após o fluxo
@@ -167,8 +168,29 @@ O teste `OVCL_GUI_DISTRIBUTED_BOOT=PASS` inicia o nó raiz pelo Link0.
 O programa raiz envia 96 bytes de código ao nó secundário, que
 inicia pelo Link2 e depois recebe e lê o byte de aplicação `0x5A`.
 O teste confere a execução pelo Run e os contadores nas duas pontas.
-O boot distribuído de uma rede inteira compilada pela toolchain
-INMOS continua pendente.
+O commit `cf8d129` passou nesse teste no Mac. Cada nó que inicia
+por link tem 4 MiB de RAM total, incluindo a RAM interna.
+
+### Build e Run de um projeto distribuído
+
+O exemplo `examples/distributed` inclui o projeto OCCAM, a configuração
+INMOS e o formulário RAD/OVCL. O `network.pgm` e o formulário ligam
+o Link1 do T425 raiz ao Link2 do secundário. O Link0 da raiz é reservado
+ao host.
+
+No formulário, `BootMode=PROJECT` na raiz usa a última imagem
+verificada do projeto aberto. Depois de alterar os fontes ou a
+configuração, use **Build** para gerar uma nova imagem. Com
+`BootMode=LINK`, o secundário espera o código pelo enlace indicado
+na configuração da rede.
+
+Para validar no Mac, execute `./tools/validate_occam_macos.command --distributed`
+em um clone Git. O script abre o formulário, aciona **Build**, executa
+a imagem gerada pelo ICOLLECT com **Run** e grava os relatórios em
+`~/Downloads`. O marcador `OVCL_INMOS_DISTRIBUTED=PASS` exige que
+o secundário inicie pelo Link2, responda 91 ao receber 90, e que a
+raiz imprima a resposta e encerre pelo HOSTIO. A homologação com a
+toolchain INMOS do Mac está pendente.
 
 ### Transporte entre nós
 
@@ -239,6 +261,6 @@ a transmissão do Link1 do nó raiz para o Link2 do segundo nó.
 
 ## Pendências
 
-- Integrar o boot distribuído de projetos INMOS à topologia salva.
+- Homologar no Mac o boot distribuído da imagem compilada pela toolchain INMOS.
 - Adicionar telemetria por porta para hardware físico.
 - Homologar a conexão física e os eventos do LinkUSB de ponta a ponta.

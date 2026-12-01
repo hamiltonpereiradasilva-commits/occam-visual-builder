@@ -3,6 +3,7 @@
 from collections import Counter
 
 NETWORK_MODES = {"VIRTUAL": "Virtual", "PHYSICAL": "Física"}
+BOOT_MODES = ("IMAGE", "LINK", "PROJECT")
 
 NODE_KINDS = ("T425", "T805", "T800")
 

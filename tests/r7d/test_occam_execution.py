@@ -1,13 +1,15 @@
 """Test RAD/OVCL execution controls without a local INMOS installation."""
 
+from pathlib import Path
 from queue import Queue
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from PySide6.QtWidgets import QApplication
 
 from rad.ui.ovcl_window import OVCLWindow
-from toolchain.controller import State
+from toolchain.controller import StaleImage, State
 
 
 def main():
@@ -75,6 +77,33 @@ def main():
     execution.report_error.assert_called_once()
     assert "topologia Transputer" in execution.report_error.call_args.args[0]
     assert controller.run.call_count == 3
+    window.target_selector.setCurrentIndex(0)
+    node = next(item for item in window.canvas.items if item.kind == "T425")
+    node.update_properties({"BootMode": "PROJECT"})
+    network = window.canvas.add_component("TransputerNetwork", 180, 24)
+    network.update_properties({"BootNode": node.properties["NodeID"]})
+    execution.toolbar_actions["Build"].trigger()
+    assert controller.build.call_count == 2
+    controller.busy = False
+    execution.poll()
+    controller.verified_image.side_effect = StaleImage("Compile novamente.")
+    execution.toolbar_actions["Run"].trigger()
+    assert str(execution.report_error.call_args.args[0]) == "Compile novamente."
+    controller.verified_image.side_effect = None
+    with TemporaryDirectory() as folder:
+        image = Path(folder) / "compiled.btl"
+        controller.verified_image.return_value = image
+        execution.virtual_runner = "/bin/sh"
+        with (
+            patch("rad.ui.occam_execution.QInputDialog.getInt", return_value=(2000, True)),
+            patch("rad.ui.occam_execution.Path.home", return_value=Path(folder)),
+            patch("rad.ui.occam_execution.QProcess.start") as start,
+        ):
+            execution.toolbar_actions["Run"].trigger()
+        runner, args = start.call_args.args
+        assert runner == str(Path("/bin/sh").resolve())
+        assert args[0] == "--hostio" and args[-2:] == ["2000", str(image)]
+        execution.virtual_process = None
     assert window.close()
     app.processEvents()
     print("OVCL_OCCAM_EXECUTION=PASS")

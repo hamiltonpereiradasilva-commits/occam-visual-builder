@@ -41,9 +41,12 @@ typedef struct {
     t425_vm_host_adapter_t adapter;
     int next_byte;
     size_t sent;
+} ovcl_root_boot_t;
+
+typedef struct {
     t425_vm_memory_manager_t memory;
     uint8_t *backing;
-} ovcl_root_boot_t;
+} ovcl_external_ram_t;
 
 static int masked_external_write(void *context, uint32_t address, uint32_t value, uint32_t mask)
 {
@@ -55,6 +58,22 @@ static int masked_external_write(void *context, uint32_t address, uint32_t value
         if (mask & (1u << i))
             word[i] = (uint8_t)(value >> (8u * i));
     return t425_vm_memory_manager_write(context, address, word, sizeof word);
+}
+
+static bool initialize_external_ram(t425_core_t *core, ovcl_external_ram_t *ram)
+{
+    // Match the standalone T425-SIM layout for nodes that boot through a link.
+    const uint32_t external_bytes = 0x400000u - T425_INTERNAL_RAM_BYTES;
+    ram->backing = calloc(external_bytes, 1);
+    if (!ram->backing || t425_vm_memory_manager_init(&ram->memory) ||
+        t425_vm_memory_add_region(&ram->memory, T425_INTERNAL_RAM_BASE + T425_INTERNAL_RAM_BYTES,
+                                  external_bytes, ram->backing,
+                                  T425_VM_MEMORY_READ | T425_VM_MEMORY_WRITE))
+        return false;
+    t425_memory_set_external_backend(&core->memory, t425_vm_memory_manager_external_read,
+                                     t425_vm_memory_manager_external_write, &ram->memory);
+    t425_memory_set_external_masked_write_backend(&core->memory, masked_external_write);
+    return true;
 }
 
 static bool boot_root(
@@ -71,18 +90,6 @@ static bool boot_root(
     boot->next_byte = fgetc(boot->input);
     if (ferror(boot->input))
         return false;
-
-    // Provide the same 4 MiB total RAM layout as the standalone T425-SIM.
-    const uint32_t external_bytes = 0x400000u - T425_INTERNAL_RAM_BYTES;
-    boot->backing = calloc(external_bytes, 1);
-    if (!boot->backing || t425_vm_memory_manager_init(&boot->memory) ||
-        t425_vm_memory_add_region(&boot->memory, T425_INTERNAL_RAM_BASE + T425_INTERNAL_RAM_BYTES,
-                                  external_bytes, boot->backing,
-                                  T425_VM_MEMORY_READ | T425_VM_MEMORY_WRITE))
-        return false;
-    t425_memory_set_external_backend(&core->memory, t425_vm_memory_manager_external_read,
-                                     t425_vm_memory_manager_external_write, &boot->memory);
-    t425_memory_set_external_masked_write_backend(&core->memory, masked_external_write);
 
     if (!t425_vm_host_adapter_init(&boot->adapter, vm, transport, endpoint) ||
         !t425_core_system_step(core) || core->boot_state != T425_BOOT_WAIT_CONTROL)
@@ -302,10 +309,12 @@ int main(int argc, char **argv)
     bool transport_ready = false;
     int status = 1;
     ovcl_vm_rx_t *receivers = calloc(count, sizeof(*receivers));
-    if (!cores || !receivers) {
+    ovcl_external_ram_t *ram = calloc(count, sizeof(*ram));
+    if (!cores || !receivers || !ram) {
         fputs("cannot allocate VM cores\n", stderr);
         free(cores);
         free(receivers);
+        free(ram);
         return 1;
     }
 
@@ -355,6 +364,10 @@ int main(int argc, char **argv)
             }
         }
         const bool boot = root_bootstrap && i == 0;
+        if ((boot || wait_on_link) && !initialize_external_ram(cores[i], &ram[i])) {
+            fprintf(stderr, "cannot allocate external RAM for node %zu\n", i);
+            goto cleanup;
+        }
         bool loaded_image = wait_on_link || (boot
             ? boot_root(&root, &vm, &transport, host, cores[i], argv[i + 3])
             : load_core(cores[i], argv[i + 3]));
@@ -457,14 +470,16 @@ cleanup:
     if (root.input)
         fclose(root.input);
     t425_vm_host_adapter_destroy(&root.adapter);
-    free(root.backing);
     t425_vm_exec_destroy(&exec);
     if (transport_ready)
         t425_vm_transport_destroy(&transport);
     t425_vm_destroy(&vm);
-    for (size_t i = 0; i < count; ++i)
+    for (size_t i = 0; i < count; ++i) {
         free(cores[i]);
+        free(ram[i].backing);
+    }
     free(cores);
     free(receivers);
+    free(ram);
     return status;
 }

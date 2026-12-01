@@ -43,7 +43,7 @@ TRANSPUTER_EVENTS = {'Memory': (),
 
 import re
 
-from rad.components.topology import NETWORK_MODES, TOPOLOGY_READONLY, TOPOLOGY_SCHEMA
+from rad.components.topology import BOOT_MODES, NETWORK_MODES, TOPOLOGY_READONLY, TOPOLOGY_SCHEMA
 
 
 def validate(kind, properties):
@@ -102,8 +102,8 @@ def validate(kind, properties):
                     raise ValueError(key)
 
             elif key == "BootMode":
-                if value not in ("IMAGE", "LINK"):
-                    raise ValueError("BootMode: use IMAGE ou LINK")
+                if value not in BOOT_MODES:
+                    raise ValueError("BootMode: use IMAGE, LINK ou PROJECT")
 
             elif key == "NetworkMode":
                 if not isinstance(value, str) or value not in NETWORK_MODES:

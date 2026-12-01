@@ -114,15 +114,62 @@ def validate_stop(app, execution, report, errors):
         report.write_text(execution.window.console.toPlainText(), encoding="utf-8")
 
 
+def validate_distributed_run(app, execution, report_dir, errors):
+    report = report_dir / "rad-console.log"
+    errors.clear()
+    deadline = time.monotonic() + 120
+    try:
+        with (
+            patch("rad.ui.occam_execution.Path.home", return_value=report_dir),
+            patch("rad.ui.occam_execution.QInputDialog.getInt", return_value=(1000000, True)),
+        ):
+            execution.toolbar_actions["Run"].trigger()
+            while execution.busy and time.monotonic() < deadline:
+                app.processEvents()
+                time.sleep(0.05)
+        if execution.busy:
+            raise TimeoutError("Tempo limite atingido no Run da rede virtual.")
+    finally:
+        if execution.virtual_process is not None:
+            process = execution.virtual_process
+            execution.stop()
+            process.waitForFinished(2000)
+        report.write_text(execution.window.console.toPlainText(), encoding="utf-8")
+
+    logs = list((report_dir / "Downloads").glob("occam-rede-*/execucao.log"))
+    if errors or len(logs) != 1:
+        detail = errors[-1] if errors else "Relatório de execução da VM ausente."
+        raise RuntimeError(f"{detail}\nVeja {report}")
+    output = logs[0].read_text(encoding="utf-8")
+    expected = {
+        "Distributed OCCAM: 90 -> 91",
+        "OVCL_VM_LINK_BOOT node=1 port=2",
+        "OVCL_HOSTIO=PASS exit=0",
+        "run virtual: SUCCESS",
+    }
+    if not expected.issubset(output.splitlines()):
+        raise RuntimeError(f"Boot, resposta do segundo nó ou encerramento ausente. Veja {logs[0]}")
+    for node, port in ((0, 1), (1, 2)):
+        match = re.search(rf"^link node={node} port={port} tx=(\d+) rx=(\d+) ack=(\d+)$",
+                          output, re.MULTILINE)
+        if not match or not all(int(count) > 0 for count in match.groups()):
+            raise RuntimeError(f"Tráfego bidirecional ausente no nó {node}, Link{port}. Veja {logs[0]}")
+    print("OVCL_INMOS_DISTRIBUTED=PASS", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
     parser.add_argument("report_dir", type=Path)
     parser.add_argument("--build-timeout", type=float, default=1800)
     parser.add_argument("--expect-stdout", default=None)
-    parser.add_argument("--stop-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stop-only", action="store_true")
+    mode.add_argument("--distributed-runner", type=Path)
     args = parser.parse_args()
     marker = "OVCL_OCCAM_NATIVE_STOP" if args.stop_only else "OVCL_OCCAM_NATIVE"
+    if args.distributed_runner:
+        marker = "OVCL_INMOS_DISTRIBUTED"
 
     try:
         project = Project.open(args.project)
@@ -134,6 +181,7 @@ def main():
                 "O executável local difere do runtime aprovado no código.\n"
                 f"Esperado: {RUNTIME_SHA256}\nEncontrado: {actual_hash}"
             )
+        args.report_dir = args.report_dir.resolve()
         args.report_dir.mkdir(parents=True, exist_ok=True)
         report = args.report_dir / "rad-console.log"
         copied = project.save_as(args.report_dir / "projeto")
@@ -160,12 +208,22 @@ def main():
                 print("OVCL_OCCAM_NATIVE_STOP=PASS", flush=True)
                 print(f"Relatórios em {args.report_dir}")
                 return 0
+            if args.distributed_runner:
+                form = project.root / "network.ovcl.json"
+                window.canvas.load_form(form)
+                window.form_path = form
+                execution.virtual_runner = str(args.distributed_runner.resolve())
             print("Compilando pelo botão Build da RAD/OVCL…", flush=True)
             wait_for_operation(
                 app, execution, execution.toolbar_actions["Build"],
                 ("OC", "ILIST", "ILINK", "OCCONF", "ICOLLECT"),
                 args.build_timeout, report, errors,
             )
+            if args.distributed_runner:
+                print("Executando a imagem INMOS da rede pelo botão Run…", flush=True)
+                validate_distributed_run(app, execution, args.report_dir, errors)
+                print(f"Relatórios em {args.report_dir}")
+                return 0
             monitor = window.canvas.add_component("LinkMonitor", 24, 24).control
             print("Executando pelo botão Run da RAD/OVCL…", flush=True)
             result = wait_for_operation(

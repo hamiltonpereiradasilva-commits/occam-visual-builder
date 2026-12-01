@@ -131,11 +131,12 @@ class OccamExecution(QObject):
             if operation == "run" and self.window.target_selector.currentIndex() == 0:
                 self.run_virtual()
                 return
-            self.report_error(
-                "O runtime atual executa projetos OCCAM T425 e ainda não recebe "
-                "a topologia Transputer deste formulário."
-            )
-            return
+            if operation == "run":
+                self.report_error(
+                    "O runtime atual executa projetos OCCAM T425 e ainda não recebe "
+                    "a topologia Transputer deste formulário."
+                )
+                return
         if self.controller is None and not self.open_project():
             return
 
@@ -298,10 +299,19 @@ class OccamExecution(QObject):
             root_mode = None
             for index, node in enumerate(nodes):
                 properties = node["properties"]
-                if properties.get("BootMode") == "LINK":
+                boot_mode = properties.get("BootMode", "IMAGE")
+                if boot_mode == "LINK":
                     if index == 0:
                         raise ValueError("O nó raiz precisa de uma imagem em BootSource.")
                     images.append("--boot-from-link")
+                    continue
+                if boot_mode == "PROJECT":
+                    if index != 0:
+                        raise ValueError("Use BootMode=PROJECT somente no nó definido em BootNode.")
+                    if self.controller is None:
+                        raise ValueError("Abra e compile o projeto OCCAM para iniciar a rede.")
+                    images.append(str(self.controller.verified_image()))
+                    root_mode = "--hostio"
                     continue
                 source = properties["BootSource"].strip()
                 if not source:
@@ -344,7 +354,7 @@ class OccamExecution(QObject):
             report = Path(tempfile.mkdtemp(prefix="occam-rede-", dir=downloads))
             topology = report / "rede.t425vm"
             topology.write_bytes(manifest.encode("ascii"))
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, StaleImage) as error:
             self.report_error(error)
             return
 

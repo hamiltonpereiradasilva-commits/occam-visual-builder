@@ -70,10 +70,9 @@ stream = (
 (folder / "fluxo.boot").write_bytes(bytes([len(stream)]) + stream + bytes([0x12, 0xA7]))
 
 # Boot the second node through Link2, then send its application byte.
-remote_buffer = image_start + 64
+remote_buffer = external
 remote = transfer(0x80000018, 0xF7, address=remote_buffer)
 remote += ldc(remote_buffer) + bytes([0xF1]) + wait
-assert len(remote) <= remote_buffer - image_start
 remote = remote.ljust(96, bytes(1))
 frame = bytes([len(remote)]) + remote
 root_buffer = image_start + 64

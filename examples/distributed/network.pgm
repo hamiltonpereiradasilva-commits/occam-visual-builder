@@ -1,0 +1,31 @@
+VAL memory.bytes IS 4 * (1024 * 1024) :
+NODE root.p, worker.p :
+ARC hostlink, datalink :
+NETWORK two.nodes
+  DO
+    SET root.p (type, memsize := "T425", memory.bytes)
+    SET worker.p (type, memsize := "T425", memory.bytes)
+    CONNECT root.p[link][0] TO HOST WITH hostlink
+    CONNECT root.p[link][1] TO worker.p[link][2] WITH datalink
+:
+
+NODE root.l, worker.l :
+MAPPING
+  DO
+    MAP root.l ONTO root.p
+    MAP worker.l ONTO worker.p
+:
+
+#INCLUDE "hostio.inc"
+#USE "network.cah"
+CONFIG
+  CHAN OF SP fs, ts :
+  PLACE fs, ts ON hostlink :
+  CHAN OF BYTE request, reply :
+  PLACE request, reply ON datalink :
+  PLACED PAR
+    PROCESSOR root.l
+      network (fs, ts, request, reply)
+    PROCESSOR worker.l
+      worker (request, reply)
+:
