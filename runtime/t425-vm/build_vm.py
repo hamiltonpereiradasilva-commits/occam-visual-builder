@@ -5,8 +5,28 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
+CORE_UNIT = "source/t425_core/src/t425_core.c"
+UNBRACED_CORE_BLOCK = b"""    if ((interface_control & 0x20u) != 0u &&
+        (interface_control & 0x04u) == 0u)
+        if ((interface_control & 0x10u) != 0u &&
+            data_reg_from_byte_shifter != 0u)
+            core->cpu.A = core->datapath.byte_upshifter_output;
+        else
+            core->cpu.A = core->data_in_reg;
+"""
+BRACED_CORE_BLOCK = b"""    if ((interface_control & 0x20u) != 0u &&
+        (interface_control & 0x04u) == 0u) {
+        if ((interface_control & 0x10u) != 0u &&
+            data_reg_from_byte_shifter != 0u) {
+            core->cpu.A = core->datapath.byte_upshifter_output;
+        } else {
+            core->cpu.A = core->data_in_reg;
+        }
+    }
+"""
 
 
 def main():
@@ -39,14 +59,26 @@ def main():
     )]
     entry = "test_ovcl_topology.c" if args.test_topology else "run_ovcl_vm.c"
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([
-        os.environ.get("CC", "cc"), "-std=c11", "-O2", "-pthread",
-        "-include", "stdlib.h", "-D_DEFAULT_SOURCE", "-D_POSIX_C_SOURCE=200809L",
-        *(f"-I{path}" for path in includes),
-        *(str(path) for path in sources),
-        str(HERE / "ovcl_topology.c"), str(HERE / "ovcl_vm_tx.c"), str(HERE / "ovcl_hostio.c"), str(HERE / entry),
-        "-o", str(args.output),
-    ], check=True)
+    with TemporaryDirectory(prefix="ovcl-t425-build-") as staging:
+        core = baseline / CORE_UNIT
+        core_source = core.read_bytes()
+        quote_include = []
+        if core_source.count(UNBRACED_CORE_BLOCK) == 1:
+            # Keep the baseline intact and preserve the original else binding.
+            staged_core = Path(staging) / core.name
+            staged_core.write_bytes(core_source.replace(UNBRACED_CORE_BLOCK, BRACED_CORE_BLOCK, 1))
+            sources[sources.index(core)] = staged_core
+            quote_include = ["-iquote", str(core.parent)]
+        subprocess.run([
+            os.environ.get("CC", "cc"), "-std=c11", "-O2", "-pthread",
+            "-include", "stdlib.h", "-D_DEFAULT_SOURCE", "-D_POSIX_C_SOURCE=200809L",
+            *quote_include,
+            *(f"-I{path}" for path in includes),
+            *(str(path) for path in sources),
+            str(HERE / "ovcl_topology.c"), str(HERE / "ovcl_vm_tx.c"),
+            str(HERE / "ovcl_hostio.c"), str(HERE / entry),
+            "-o", str(args.output),
+        ], check=True)
 
 
 if __name__ == "__main__":

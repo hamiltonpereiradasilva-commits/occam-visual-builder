@@ -35,6 +35,12 @@ install_form_inspector(CompactWindow)
 class OVCLWindow(CompactWindow):
 
     def __init__(self):
+        app = QApplication.instance()
+        if sys.platform == "darwin" and app.platformName() == "offscreen":
+            font = app.font()
+            if font.family() == "Sans Serif":
+                font.setFamily("Helvetica Neue")
+                app.setFont(font)
         super().__init__()
 
         self.catalog_buttons = {}
