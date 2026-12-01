@@ -28,3 +28,4 @@ printf 'OVCL_VM_TWO_CORES=PASS\n'
 }
 "$report/test-vm-topology" "$report/rede.t425vm" | tee "$report/transporte.log"
 grep -qx 'OVCL_VM_TRANSPORT=PASS' "$report/transporte.log"
+grep -qx 'OVCL_VM_DMA_TX=PASS' "$report/transporte.log"

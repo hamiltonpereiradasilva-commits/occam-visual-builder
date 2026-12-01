@@ -1,4 +1,5 @@
 #include "ovcl_topology.h"
+#include "ovcl_vm_tx.h"
 #include "t425_vm_exec.h"
 #include "t425_process.h"
 
@@ -26,6 +27,11 @@ static bool load_core(t425_core_t *core, const char *path)
     core->boot_state = T425_BOOT_RUNNING;
     core->scheduler.running = 1u;
     core->scheduler.current_wdesc = core->cpu.WdescReg;
+    for (uint8_t link = 0; link <= T425_VM_LINK_MAX; ++link) {
+        if (!t425_core_channel_admission_configure_route(core, 0x80000000u + 4u * link, link, link) ||
+            !t425_core_channel_admission_configure_route(core, 0x80000010u + 4u * link, link, link))
+            return false;
+    }
     for (size_t i = 0; i < bytes; ++i)
         if (t425_memory_write_byte(&core->memory, T425_MEM_START + (uint32_t)i, image[i]))
             return false;
@@ -101,10 +107,17 @@ int main(int argc, char **argv)
     }
 
     status = 0;
-    for (uintmax_t i = 0; i < rounds; ++i) {
+    for (uintmax_t i = 0; i < rounds && status == 0; ++i) {
         if (t425_vm_exec_round(&exec) != T425_VM_EXEC_OK) {
             status = 1;
             break;
+        }
+        for (size_t node = 0; node < count; ++node) {
+            if (!ovcl_vm_service_tx(cores[node])) {
+                fprintf(stderr, "invalid TX state on node %zu\n", node);
+                status = 1;
+                break;
+            }
         }
     }
     for (size_t i = 0; i < count; ++i) {

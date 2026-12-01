@@ -118,8 +118,15 @@ O mesmo script testa o tráfego nativo nas duas direções em
 retirada de cada byte uma única vez e a recusa de um novo byte
 enquanto o anterior aguarda leitura. O marcador é
 `OVCL_VM_TRANSPORT=PASS`. O teste aciona a PHY diretamente.
-A troca de dados por instruções OCCAM `IN` e `OUT` requer serviço
-de canais por core e continua pendente.
+
+O executor também atende transmissões DMA ativas por core. O teste
+`OVCL_VM_DMA_TX=PASS` cria pedidos simultâneos nas duas pontas, segura
+um pedido enquanto a porta de destino está ocupada e verifica que ambos
+os bytes chegam uma vez. O teste prepara os pedidos DMA pela API do
+core. Na tentativa com imagens contendo instruções `IN` e `OUT`,
+o receptor chegou a um pedido ativo e o transmissor ficou habilitado
+sem publicar o descritor DMA. A comunicação entre programas ainda
+depende de resolver essa etapa de admissão.
 
 ## Pendências
 

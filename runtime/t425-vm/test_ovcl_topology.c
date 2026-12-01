@@ -1,7 +1,25 @@
 #include <assert.h>
 #include <string.h>
 #include "ovcl_topology.h"
+#include "ovcl_vm_tx.h"
 #include "t425_vm_transport.h"
+
+static void request_output(t425_core_t *core, uint8_t link, uint8_t byte)
+{
+    const uint32_t channel = 0x80000000u + 4u * link;
+    const uint32_t buffer = T425_MEM_START;
+    t425_channel_admission_21_t *admission = &core->channel_admission;
+    t425_channel_dma_bank_t *dma = &core->t425_channel_dma;
+    assert(t425_memory_write_byte(&core->memory, buffer, byte) == 0);
+    assert(t425_core_channel_admission_configure_route(core, channel, link, link));
+    assert(t425_channel_dma_push_zbus(dma, channel, buffer));
+    assert(t425_channel_admission_21_observe_push(admission, dma, channel, buffer));
+    assert(t425_channel_dma_push_zbus(dma, channel, UINT32_MAX));
+    assert(t425_channel_admission_21_observe_push(admission, dma, channel, UINT32_MAX));
+    assert(t425_channel_admission_21_observe_channel_write(admission, dma, channel, core->cpu.WdescReg));
+    assert(t425_channel_admission_21_observe_enable(admission, channel));
+    assert(t425_core_channel_dma_service(core));
+}
 
 int main(int argc, char **argv)
 {
@@ -36,6 +54,22 @@ int main(int argc, char **argv)
     assert(!t425_core_phy_rx_available(a.phy, 1));
     assert(t425_core_phy_tx(a.phy, 1, 0x00) == 0);
     assert(t425_core_phy_rx(b.phy, 2, &received) == 0 && received == 0x00);
+    // Fill the destination slot first, then let both cores request DMA.
+    assert(t425_core_phy_tx(a.phy, 1, 0x11) == 0);
+    request_output(&a, 1, 0x55);
+    request_output(&b, 2, 0xaa);
+    assert(ovcl_vm_service_tx(&a));
+    assert(a.channel_dma_shift.tx[1].active);
+    assert(ovcl_vm_service_tx(&b));
+    assert(!b.channel_dma_shift.tx[2].configured);
+    assert(t425_core_phy_rx(a.phy, 1, &received) == 0 && received == 0xaa);
+    assert(t425_core_phy_rx(b.phy, 2, &received) == 0 && received == 0x11);
+    assert(ovcl_vm_service_tx(&a));
+    assert(!a.channel_dma_shift.tx[1].configured);
+    assert(t425_core_phy_rx(b.phy, 2, &received) == 0 && received == 0x55);
+    assert(ovcl_vm_service_tx(&a));
+    assert(!t425_core_phy_rx_available(b.phy, 2));
+    puts("OVCL_VM_DMA_TX=PASS");
     t425_vm_transport_destroy(&transport);
     t425_vm_destroy(&vm);
     fclose(file);
