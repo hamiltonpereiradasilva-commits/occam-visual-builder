@@ -23,11 +23,12 @@ class OccamExecution(QObject):
         self.virtual_runner = os.environ.get("OCCAM_VM_RUNNER", "")
         self.run_statistics = None
         self.virtual_registers = {}
+        self.virtual_links = {}
         self.virtual_boot_node = ""
         window.target_selector.setItemText(0, "Virtual — T425-SIM")
         window.target_selector.addItem("Físico — LinkUSB")
         window.canvas.added.connect(self.refresh_monitor)
-        window.canvas.history_changed.connect(self.refresh_debuggers)
+        window.canvas.history_changed.connect(self.refresh_telemetry)
 
         menu = window.menuBar().addMenu("Execução OCCAM")
         self.open_action = menu.addAction("Abrir projeto OCCAM…", self.open_project)
@@ -89,7 +90,8 @@ class OccamExecution(QObject):
 
         self.controller = controller
         self.virtual_registers.clear()
-        self.refresh_debuggers()
+        self.virtual_links.clear()
+        self.refresh_telemetry()
         self.update_monitors(None)
         self.window.console.appendPlainText(f"Projeto OCCAM: {controller.project.name}")
         self.window.statusBar().showMessage(f"Projeto aberto: {controller.project.name}")
@@ -117,6 +119,9 @@ class OccamExecution(QObject):
 
         self.window.output_dock.show()
         if operation == "run":
+            self.virtual_registers.clear()
+            self.virtual_links.clear()
+            self.refresh_telemetry()
             self.update_monitors(None)
         try:
             if operation == "run" and self.window.target_selector.currentIndex() == 1:
@@ -207,7 +212,8 @@ class OccamExecution(QObject):
         )
         self.virtual_process = process
         self.virtual_registers.clear()
-        self.refresh_debuggers()
+        self.virtual_links.clear()
+        self.refresh_telemetry()
         self.update_monitors(None)
         self.sync_actions()
         self.window.output_dock.show()
@@ -228,7 +234,8 @@ class OccamExecution(QObject):
             node_ids = process.property("node_ids")
             self.virtual_boot_node = node_ids[0]
             self.virtual_registers = self.parse_registers(output, node_ids)
-            self.refresh_debuggers()
+            self.virtual_links = self.parse_links(output, node_ids)
+            self.refresh_telemetry()
         else:
             result = "FAILED"
 
@@ -267,14 +274,32 @@ class OccamExecution(QObject):
                 by_id[index] = record
         return {node_ids[index]: by_id[index] for index in sorted(by_id)}
 
-    def refresh_debuggers(self):
+    @staticmethod
+    def parse_links(output, node_ids):
+        links = {}
+        for match in re.finditer(
+            r"^link node=(\d{1,3}) port=([0-3]) tx=(\d{1,8}) rx=(\d{1,8}) ack=(\d{1,8})$",
+            output, re.MULTILINE,
+        ):
+            node, port, tx, rx, ack = map(int, match.groups())
+            if node < len(node_ids):
+                links[node_ids[node], port] = {"tx": tx, "rx": rx, "ack": ack}
+        return links
+
+    def refresh_telemetry(self):
         for item in self.window.canvas.items:
-            if item.kind == "CoreDebugger":
+            if item.kind in ("CoreDebugger", "LinkMonitor"):
                 self.refresh_monitor(item)
 
     def refresh_monitor(self, item):
         if item.kind == "LinkMonitor":
-            item.control.set_run_statistics(self.run_statistics)
+            node = item.properties.get("NodeID")
+            port = item.properties.get("LinkIndex", 0)
+            if self.virtual_registers:
+                node = node or self.virtual_boot_node
+                item.control.set_run_statistics(self.virtual_links.get((node, port)), f"{node} · Link{port}")
+            else:
+                item.control.set_run_statistics(self.run_statistics if not node else None)
         elif item.kind == "CoreDebugger":
             node = item.properties.get("NodeID") or self.virtual_boot_node
             item.control.set_registers(node, self.virtual_registers.get(node))

@@ -59,7 +59,7 @@ e o caminho do arquivo `project.occam.json` como argumentos.
 
 Ao concluir Run com sucesso, o LinkMonitor mostra os totais de transmissão
 e confirmação informados pelo T425-SIM. Os valores são da execução inteira.
-O runtime atual não informa recepção ou contadores por porta. Os valores
+O T425-SIM standalone não informa recepção ou contadores por porta. Os valores
 são limpos ao abrir outro projeto ou iniciar outra execução. O teste
 nativo compara a tabela com o resumo final do simulador. Em 1 de dezembro
 de 2026, o commit `747eec9` passou no Mac com
@@ -172,8 +172,21 @@ e leitura da memória durante a execução ainda precisam de suporte no
 executor. O teste automatizado confere os registradores de dois nós e
 emite `OVCL_COREDEBUGGER=PASS`.
 
+### Contadores da rede virtual
+
+Em uma execução da rede virtual, configure `NodeID` e `LinkIndex`
+(0 a 3) no Inspetor do LinkMonitor. Com `NodeID` vazio, o painel
+usa o nó de boot. As portas conectadas exibem os bytes enviados,
+recebidos e confirmados pelo transporte virtual ao final do Run.
+Uma transmissão é confirmada quando entra na fila do destino. A
+recepção só conta quando o core retira o byte dessa fila.
+Portas desconectadas e o Link0 reservado ao host ficam sem contadores.
+
+O teste `OVCL_LINKMONITOR_PORTS=PASS` confere os dois painéis usando
+a transmissão do Link1 do nó raiz para o Link2 do segundo nó.
+
 ## Pendências
 
 - Integrar o boot distribuído de projetos INMOS à topologia salva.
-- Adicionar telemetria por porta ao LinkMonitor e depuração interativa ao CoreDebugger.
+- Adicionar telemetria por porta para hardware físico e depuração interativa ao CoreDebugger.
 - Homologar a conexão física e os eventos do LinkUSB de ponta a ponta.

@@ -132,6 +132,48 @@ static bool load_core(t425_core_t *core, const char *path)
     return true;
 }
 
+typedef struct {
+    uint64_t received;
+    uint64_t accepted;
+    bool pending;
+} ovcl_link_totals_t;
+
+static void sample_link_slots(
+    const t425_vm_t *vm, ovcl_link_totals_t totals[][T425_VM_LINK_MAX + 1u],
+    bool after_transmit)
+{
+    // The scheduler consumes bytes before the runner services TX DMA.
+    for (size_t node = 0; node < vm->count; ++node) {
+        for (size_t port = 0; port <= T425_VM_LINK_MAX; ++port) {
+            const t425_vm_link_slot_t *slot = &vm->nodes[node].links[port];
+            ovcl_link_totals_t *total = &totals[node][port];
+            if (!slot->connected)
+                continue;
+            if (after_transmit && slot->pending_valid && !total->pending)
+                ++total->accepted;
+            if (!after_transmit && !slot->pending_valid && total->pending)
+                ++total->received;
+            total->pending = slot->pending_valid;
+        }
+    }
+}
+
+static void print_link_totals(
+    const t425_vm_t *vm, ovcl_link_totals_t totals[][T425_VM_LINK_MAX + 1u])
+{
+    for (size_t node = 0; node < vm->count; ++node) {
+        for (size_t port = 0; port <= T425_VM_LINK_MAX; ++port) {
+            const t425_vm_link_slot_t *slot = &vm->nodes[node].links[port];
+            if (!slot->connected)
+                continue;
+            // The virtual transport acknowledges successful placement in the peer slot.
+            const uint64_t sent = totals[slot->peer.node][slot->peer.link].accepted;
+            printf("link node=%zu port=%zu tx=%" PRIu64 " rx=%" PRIu64 " ack=%" PRIu64 "\n",
+                   node, port, sent, totals[node][port].received, sent);
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     const bool root_bootstrap = argc > 1 && strcmp(argv[1], "--root-bootstrap") == 0;
@@ -222,6 +264,7 @@ int main(int argc, char **argv)
         }
     }
 
+    ovcl_link_totals_t totals[T425_VM_NODE_MAX + 1u][T425_VM_LINK_MAX + 1u] = {0};
     status = 0;
     for (uintmax_t i = 0; i < rounds && status == 0; ++i) {
         if (root_bootstrap && !stream_boot_byte(&root)) {
@@ -233,6 +276,7 @@ int main(int argc, char **argv)
             status = 1;
             break;
         }
+        sample_link_slots(&vm, totals, false);
         for (size_t node = 0; node < count; ++node) {
             if (!ovcl_vm_service_tx(cores[node])) {
                 fprintf(stderr, "invalid TX state on node %zu\n", node);
@@ -240,6 +284,7 @@ int main(int argc, char **argv)
                 break;
             }
         }
+        sample_link_slots(&vm, totals, true);
     }
     for (size_t i = 0; i < count; ++i) {
         const t425_core_t *core = cores[i];
@@ -255,6 +300,7 @@ int main(int argc, char **argv)
         if (core->cpu.error)
             status = 1;
     }
+    print_link_totals(&vm, totals);
     if (root_bootstrap) {
         if (root.next_byte != EOF || !t425_vm_host_adapter_write_ready(&root.adapter)) {
             fputs("root left unread boot input at the end of the run\n", stderr);

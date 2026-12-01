@@ -198,14 +198,17 @@ class LinkMonitorControl(TelemetryPanel):
         )
         self.set_run_statistics(None)
 
-    def set_run_statistics(self, statistics):
+    def set_run_statistics(self, statistics, scope="Totais da execução"):
         values = {"TXCount": None, "RXCount": None, "ACKCount": None}
         self._status = "UNBOUND"
         if statistics is not None:
             counters = (statistics.get("tx"), statistics.get("ack"))
             if all(type(value) is int and value >= 0 for value in counters):
                 values["TXCount"], values["ACKCount"] = counters
-                self._status = "Totais da execução"
+                rx = statistics.get("rx")
+                if type(rx) is int and rx >= 0:
+                    values["RXCount"] = rx
+                self._status = scope
         self._telemetry = values
         self.status_label.setText(self._status)
         for row, value in enumerate(values.values()):

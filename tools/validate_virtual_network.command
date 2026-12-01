@@ -77,10 +77,18 @@ grep -q '^node=1 .*Areg=0x0000005a .*cpu_error=0$' "$report/programas.log"
 grep -qx 'OVCL_T425_VM=PASS rounds=2000' "$report/programas.log"
 printf 'OVCL_VM_PROGRAM_LINK=PASS\n'
 
+# A core that does not execute IN leaves the received slot pending.
+"$report/ovcl-t425-vm" "$report/rede.t425vm" 2000 "$report/envio.bin" "$report/node1.bin" \
+    | tee "$report/link-pendente.log"
+grep -qx 'link node=0 port=1 tx=1 rx=0 ack=1' "$report/link-pendente.log"
+grep -qx 'link node=1 port=2 tx=0 rx=0 ack=0' "$report/link-pendente.log"
+
+
 QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
     "$root/tests/r7d/test_virtual_execution.py" "$report" | tee "$report/rad-ovcl.log"
 grep -qx 'OVCL_VIRTUAL_RUN=PASS' "$report/rad-ovcl.log"
 grep -qx 'OVCL_COREDEBUGGER=PASS' "$report/rad-ovcl.log"
+grep -qx 'OVCL_LINKMONITOR_PORTS=PASS' "$report/rad-ovcl.log"
 
 if "$report/ovcl-t425-vm" --root-bootstrap "$report/rede.t425vm" 2000 \
     "$report/truncado.boot" "$report/recepcao.bin" >"$report/bootstrap-invalido.log" 2>&1; then

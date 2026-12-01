@@ -17,7 +17,7 @@ TRANSPUTER_SCHEMA = {'Memory': (('NodeID', 'identifier', 'Node0'),
              ('Link0', 'string', ''),
              ('Link1', 'string', ''),
              ('LinkSpeedMbps', 'integer', 10)),
- 'LinkMonitor': (),
+ 'LinkMonitor': (('NodeID', 'identifier', ''), ('LinkIndex', 'integer', 0)),
  'CoreDebugger': (('NodeID', 'identifier', ''),)}
 
 TRANSPUTER_READONLY = {'Memory': (),
@@ -76,7 +76,7 @@ def validate(kind, properties):
             if key in ("SizeBytes", "ClockMHz", "MemoryBytes", "SpeedMbps") and value <= 0:
                 raise ValueError(f"{key}: valor deve ser positivo")
 
-            if key in ("SourceLink", "DestinationLink") and not 0 <= value < 4:
+            if key in ("SourceLink", "DestinationLink", "LinkIndex") and not 0 <= value < 4:
                 raise ValueError(key)
 
         elif datatype == "boolean":

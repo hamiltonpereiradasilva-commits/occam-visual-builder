@@ -41,6 +41,12 @@ def main():
     receiver_debugger.update_properties({"NodeID": receiver_id})
     assert root_debugger.control.backend_status == "UNBOUND"
 
+    tx_monitor = canvas.add_component("LinkMonitor", 24, 200)
+    tx_monitor.update_properties({"LinkIndex": 1})
+    rx_monitor = canvas.add_component("LinkMonitor", 250, 200)
+    rx_monitor.update_properties({"NodeID": receiver_id, "LinkIndex": 2})
+    unconnected = canvas.add_component("LinkMonitor", 250, 200)
+
     execution = window.occam_execution
     execution.virtual_runner = str(report / "ovcl-t425-vm")
     errors = []
@@ -79,6 +85,12 @@ def main():
     assert len(receiver_debugger.control.telemetry()["MIR"]) == 118
     assert receiver_debugger.control.telemetry()["MPC"].startswith("0x")
     assert receiver_debugger.control.table.item(2, 1).text() == "0x0000005a"
+    assert tx_monitor.control.telemetry() == {"TXCount": 1, "RXCount": 0, "ACKCount": 1}
+    assert rx_monitor.control.telemetry() == {"TXCount": 0, "RXCount": 1, "ACKCount": 0}
+    assert rx_monitor.control.backend_status == f"{receiver_id} · Link2"
+    assert rx_monitor.control.table.item(1, 1).text() == "1"
+    assert unconnected.control.backend_status == "UNBOUND"
+    print("OVCL_LINKMONITOR_PORTS=PASS")
     print("OVCL_COREDEBUGGER=PASS")
     window.close()
     print("OVCL_VIRTUAL_ROOT_BOOT=PASS" if source.endswith(".boot") else "OVCL_VIRTUAL_RUN=PASS")
