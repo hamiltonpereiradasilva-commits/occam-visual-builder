@@ -117,3 +117,52 @@ QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
 grep -qx 'OVCL_VM_DEBUG=PASS' "$report/depuracao.log"
 grep -qx 'OVCL_VM_BREAKPOINT=PASS' "$report/depuracao.log"
 grep -qx 'OVCL_VM_MEMORY_READ=PASS' "$report/depuracao.log"
+
+# Validate SP.WRITE and SP.EXIT using a real T425 program loaded by Link0.
+"$python" - "$report" <<'PY'
+from pathlib import Path
+from struct import pack
+import sys
+
+report = Path(sys.argv[1])
+base = 0x80000070
+reply = 0x80001000
+
+def ldc(value):
+    digits = [int(digit, 16) for digit in f"{value:x}"]
+    return bytes([*(0x20 + digit for digit in digits[:-1]), 0x40 + digits[-1]])
+
+def transfer(address, port, size, opcode):
+    return ldc(address) + ldc(port) + ldc(size) + bytes([opcode])
+
+def frame(body):
+    body += bytes(len(body) % 2)
+    return pack("<H", len(body)) + body
+
+text = b"Hello from virtual HOSTIO!\n"
+write = frame(pack("<BIH", 13, 1, len(text)) + text)
+exit_request = frame(pack("<BI", 35, 999999999))
+image = transfer(base + 112, 0x80000000, len(write), 0xFB)
+image += transfer(reply, 0x80000010, 6, 0xF7)
+image += transfer(base + 160, 0x80000000, len(exit_request), 0xFB)
+image += transfer(reply, 0x80000010, 4, 0xF7)
+image += bytes.fromhex("60 0e")  # j -2
+assert len(image) <= 112 and len(write) <= 48
+image = (image.ljust(112, bytes(1)) + write).ljust(160, bytes(1)) + exit_request
+image = image.ljust(220, bytes(1))
+(report / "hostio.boot").write_bytes(bytes([len(image)]) + image)
+PY
+"$report/ovcl-t425-vm" --hostio "$report/rede.t425vm" 20000 \
+    "$report/hostio.boot" "$report/node1.bin" 2>&1 | tee "$report/hostio.log"
+grep -qx 'Hello from virtual HOSTIO!' "$report/hostio.log"
+grep -qx 'OVCL_HOSTIO=PASS exit=0' "$report/hostio.log"
+printf 'OVCL_VM_HOSTIO_PROTOCOL=PASS\n'
+
+if [[ -n "${OCCAM_HOSTIO_BTL:-}" ]]; then
+    printf 'OVCL-T425-VM 1\nnodes 1\n' >"$report/hello.t425vm"
+    "$report/ovcl-t425-vm" --hostio "$report/hello.t425vm" 1000000 \
+        "$OCCAM_HOSTIO_BTL" 2>&1 | tee "$report/hello-btl.log"
+    grep -Fq 'Hello world...' "$report/hello-btl.log"
+    grep -qx 'OVCL_HOSTIO=PASS exit=0' "$report/hello-btl.log"
+    printf 'OVCL_VM_HELLO_BTL=PASS\n'
+fi

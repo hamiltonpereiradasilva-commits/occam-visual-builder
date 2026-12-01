@@ -44,7 +44,7 @@ def main():
         "-include", "stdlib.h", "-D_DEFAULT_SOURCE", "-D_POSIX_C_SOURCE=200809L",
         *(f"-I{path}" for path in includes),
         *(str(path) for path in sources),
-        str(HERE / "ovcl_topology.c"), str(HERE / "ovcl_vm_tx.c"), str(HERE / entry),
+        str(HERE / "ovcl_topology.c"), str(HERE / "ovcl_vm_tx.c"), str(HERE / "ovcl_hostio.c"), str(HERE / entry),
         "-o", str(args.output),
     ], check=True)
 

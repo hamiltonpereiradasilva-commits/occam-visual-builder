@@ -133,8 +133,19 @@ os bytes adicionais em RAM externa e os leu na ordem correta.
 Também verifica que a execução acusa erro se terminar com bytes
 pendentes no link.
 
-O boot completo de arquivos INMOS `.btl` ainda depende dos serviços
-HOSTIO do IServer e da validação com uma imagem INMOS real.
+### HOSTIO da rede virtual
+
+O executor oferece um modo experimental `--hostio`. Após o fluxo
+de boot, o Link0 atende um subconjunto do protocolo do IServer
+para saída no console, flush, linha de comando vazia e encerramento.
+O teste `OVCL_VM_HOSTIO_PROTOCOL=PASS` roda instruções T425 com
+`SP.WRITE` e `SP.EXIT`. O teste da imagem Hello compilada pela
+toolchain INMOS usa `OCCAM_HOSTIO_BTL` com o caminho da imagem
+`hello-new.btl` e emite `OVCL_VM_HELLO_BTL=PASS` quando o Hello
+escreve no console e encerra pelo protocolo.
+
+A validação da imagem real e os demais serviços do IServer continuam
+pendentes.
 
 ### Transporte entre nós
 

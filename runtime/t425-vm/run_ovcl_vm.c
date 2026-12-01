@@ -1,4 +1,5 @@
 #include "ovcl_topology.h"
+#include "ovcl_hostio.h"
 #include "ovcl_vm_tx.h"
 #include "t425_vm_exec.h"
 #include "t425_vm_host_adapter.h"
@@ -272,13 +273,14 @@ int main(int argc, char **argv)
         ++argv;
         --argc;
     }
-    const bool root_bootstrap = argc > 1 && strcmp(argv[1], "--root-bootstrap") == 0;
+    const bool hostio = argc > 1 && strcmp(argv[1], "--hostio") == 0;
+    const bool root_bootstrap = hostio || (argc > 1 && strcmp(argv[1], "--root-bootstrap") == 0);
     if (root_bootstrap) {
         ++argv;
         --argc;
     }
     if (argc < 4 || argc - 3 > (int)T425_VM_NODE_MAX + 1) {
-        fputs("usage: ovcl-t425-vm [--debug] [--root-bootstrap] topology.t425vm rounds node0 [node1.bin ...]\n", stderr);
+        fputs("usage: ovcl-t425-vm [--debug] [--root-bootstrap|--hostio] topology.t425vm rounds node0 [node1.bin ...]\n", stderr);
         return 2;
     }
     char *end;
@@ -296,6 +298,7 @@ int main(int argc, char **argv)
     t425_vm_transport_t transport = {0};
     t425_vm_exec_t exec = {0};
     ovcl_root_boot_t root = {0};
+    ovcl_hostio_t service = {0};
     bool transport_ready = false;
     int status = 1;
     ovcl_vm_rx_t *receivers = calloc(count, sizeof(*receivers));
@@ -381,6 +384,13 @@ int main(int argc, char **argv)
             status = 1;
             break;
         }
+        if (hostio && root.next_byte == EOF &&
+            t425_vm_host_adapter_write_ready(&root.adapter) &&
+            !ovcl_hostio_poll(&service, &root.adapter)) {
+            fputs("invalid HOSTIO packet on the root link\n", stderr);
+            status = 1;
+            break;
+        }
         if (t425_vm_exec_round(&exec) != T425_VM_EXEC_OK) {
             status = 1;
             break;
@@ -394,6 +404,8 @@ int main(int argc, char **argv)
             }
         }
         sample_link_slots(&vm, totals, true);
+        if (hostio && ovcl_hostio_finished(&service, &root.adapter))
+            break;
         if (debug && !status && i + 1 < rounds && debug_breakpoint(&vm, breakpoints))
             remaining = 0;
     }
@@ -407,6 +419,17 @@ int main(int argc, char **argv)
             status = 1;
         } else if (!status) {
             printf("OVCL_BOOT_STREAM=PASS bytes=%zu\n", root.sent);
+        }
+    }
+    if (hostio) {
+        if (!ovcl_hostio_finished(&service, &root.adapter)) {
+            fputs("HOSTIO did not complete SP.EXIT within the round limit\n", stderr);
+            status = 1;
+        } else if (!service.exit_ok) {
+            fputs("HOSTIO program reported unsuccessful exit\n", stderr);
+            status = 1;
+        } else if (!status) {
+            puts("OVCL_HOSTIO=PASS exit=0");
         }
     }
     printf("OVCL_T425_VM=%s rounds=%" PRIu64 "\n", status ? "FAIL" : "PASS", exec.rounds);
