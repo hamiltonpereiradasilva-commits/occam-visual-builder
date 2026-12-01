@@ -4,17 +4,17 @@ PROC worker (CHAN OF BYTE request, reply)
   BYTE value :
   SEQ
     request ? value
-    reply ! (value + 1)
+    reply ! (BYTE ((INT value) + 1))
 :
 
 PROC network (CHAN OF SP fs, ts, CHAN OF BYTE request, reply)
   #USE "hostio.lib"
   BYTE value :
   SEQ
-    request ! 90
+    request ! 90(BYTE)
     reply ? value
     IF
-      value = 91
+      value = 91(BYTE)
         SEQ
           so.write.string.nl (fs, ts, "Distributed OCCAM: 90 -> 91")
           so.exit (fs, ts, sps.success)

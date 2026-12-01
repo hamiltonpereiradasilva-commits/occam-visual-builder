@@ -1,6 +1,7 @@
 """Validate the real Build, Run and Stop actions against a copy of a local OCCAM project."""
 
 import argparse
+from collections import deque
 from pathlib import Path
 import re
 import sys
@@ -11,6 +12,14 @@ from PySide6.QtWidgets import QApplication
 
 from project.model import Project, RUNTIME, RUNTIME_SHA256, sha
 from rad.ui.ovcl_window import OVCLWindow
+
+
+def print_log_tail(path, label):
+    with Path(path).open(encoding="utf-8", errors="replace") as stream:
+        lines = deque((line.rstrip() for line in stream if line.strip()), maxlen=20)
+    if lines:
+        print(f"\n--- {label} ---", file=sys.stderr)
+        print("\n".join(lines), file=sys.stderr, flush=True)
 
 
 def wait_for_operation(app, execution, action, stages, timeout, report, errors):
@@ -42,6 +51,13 @@ def wait_for_operation(app, execution, action, stages, timeout, report, errors):
     if result["status"] != "SUCCESS":
         detail = result.get("error", result["status"])
         path = result.get("directory", report)
+        stages_run = result["stages"]
+        if stages_run and not stages_run[-1]["success"]:
+            failed = stages_run[-1]
+            for stream in ("stdout", "stderr"):
+                log = failed["logs"].get(stream)
+                if log:
+                    print_log_tail(log["path"], f"{failed['stage']} {stream}")
         raise RuntimeError(f"{action.text()}: {detail}\nRelatório em {path}")
 
     actual = tuple(stage["stage"] for stage in result["stages"] if stage["success"])
@@ -148,11 +164,13 @@ def validate_distributed_run(app, execution, report_dir, errors):
         "run virtual: SUCCESS",
     }
     if not expected.issubset(output.splitlines()):
+        print_log_tail(logs[0], "Run da rede virtual")
         raise RuntimeError(f"Boot, resposta do segundo nó ou encerramento ausente. Veja {logs[0]}")
     for node, port in ((0, 1), (1, 2)):
         match = re.search(rf"^link node={node} port={port} tx=(\d+) rx=(\d+) ack=(\d+)$",
                           output, re.MULTILINE)
         if not match or not all(int(count) > 0 for count in match.groups()):
+            print_log_tail(logs[0], "Run da rede virtual")
             raise RuntimeError(f"Tráfego bidirecional ausente no nó {node}, Link{port}. Veja {logs[0]}")
     print("OVCL_INMOS_DISTRIBUTED=PASS", flush=True)
 
