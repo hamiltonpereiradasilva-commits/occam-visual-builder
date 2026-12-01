@@ -13,7 +13,8 @@ from rad.ui.ovcl_window import OVCLWindow
 def main():
     report = Path(sys.argv[1]).resolve()
     debug = "--debug" in sys.argv
-    source = next((arg for arg in sys.argv[2:] if arg != "--debug"), "envio.bin")
+    distributed = "--distributed" in sys.argv
+    source = next((arg for arg in sys.argv[2:] if not arg.startswith("--")), "envio.bin")
     app = QApplication([])
     window = OVCLWindow()
     canvas = window.canvas
@@ -24,7 +25,10 @@ def main():
 
     receiver = canvas.add_component("T425", 24, 24)
     sender = canvas.add_component("T425", 180, 24)
-    receiver.update_properties({"BootSource": "recepcao.bin"})
+    if distributed:
+        receiver.update_properties({"BootMode": "LINK"})
+    else:
+        receiver.update_properties({"BootSource": "recepcao.bin"})
     sender.update_properties({"BootSource": source})
     network = canvas.add_component("TransputerNetwork", 24, 120)
     network.update_properties({"BootNode": sender.properties["NodeID"]})
@@ -63,7 +67,7 @@ def main():
 
     with (
         patch("rad.ui.occam_execution.Path.home", return_value=home),
-        patch("rad.ui.occam_execution.QInputDialog.getInt", return_value=(2000, True)),
+        patch("rad.ui.occam_execution.QInputDialog.getInt", return_value=(12000 if distributed else 2000, True)),
     ):
         action = execution.debug_start if debug else execution.toolbar_actions["Run"]
         action.trigger()
@@ -130,10 +134,14 @@ def main():
     assert len(receiver_debugger.control.telemetry()["MIR"]) == 118
     assert receiver_debugger.control.telemetry()["MPC"].startswith("0x")
     assert receiver_debugger.control.table.item(2, 1).text() == "0x0000005a"
-    assert tx_monitor.control.telemetry() == {"TXCount": 1, "RXCount": 0, "ACKCount": 1}
-    assert rx_monitor.control.telemetry() == {"TXCount": 0, "RXCount": 1, "ACKCount": 0}
+    transfers = 98 if distributed else 1
+    assert tx_monitor.control.telemetry() == {"TXCount": transfers, "RXCount": 0, "ACKCount": transfers}
+    assert rx_monitor.control.telemetry() == {"TXCount": 0, "RXCount": transfers, "ACKCount": 0}
+    if distributed:
+        assert "OVCL_VM_LINK_BOOT node=1 port=2" in output, output
+        print("OVCL_GUI_DISTRIBUTED_BOOT=PASS")
     assert rx_monitor.control.backend_status == f"{receiver_id} · Link2"
-    assert rx_monitor.control.table.item(1, 1).text() == "1"
+    assert rx_monitor.control.table.item(1, 1).text() == str(transfers)
     assert unconnected.control.backend_status == "UNBOUND"
     print("OVCL_LINKMONITOR_PORTS=PASS")
     print("OVCL_COREDEBUGGER=PASS")

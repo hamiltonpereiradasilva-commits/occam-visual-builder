@@ -44,8 +44,8 @@ def ldc(value):
     digits = [int(digit, 16) for digit in f"{value:x}"]
     return bytes([*(0x20 + digit for digit in digits[:-1]), 0x40 + digits[-1]])
 
-def transfer(channel, opcode):
-    return ldc(buffer) + ldc(channel) + ldc(1) + bytes([opcode])
+def transfer(channel, opcode, *, address=buffer, count=1):
+    return ldc(address) + ldc(channel) + ldc(count) + bytes([opcode])
 
 # OUT Link1, then set Areg to prove the sender resumed.
 sender = transfer(0x80000004, 0xFB) + ldc(0x2A) + wait
@@ -68,6 +68,21 @@ stream = (
     + ldc(external) + bytes([0xF1]) + ldc(external + 1) + bytes([0xF1]) + wait
 ).ljust(128, bytes(1))
 (folder / "fluxo.boot").write_bytes(bytes([len(stream)]) + stream + bytes([0x12, 0xA7]))
+
+# Boot the second node through Link2, then send its application byte.
+remote_buffer = image_start + 64
+remote = transfer(0x80000018, 0xF7, address=remote_buffer)
+remote += ldc(remote_buffer) + bytes([0xF1]) + wait
+assert len(remote) <= remote_buffer - image_start
+remote = remote.ljust(96, bytes(1))
+frame = bytes([len(remote)]) + remote
+root_buffer = image_start + 64
+root = transfer(0x80000004, 0xFB, address=root_buffer, count=len(frame))
+root += transfer(0x80000004, 0xFB, address=root_buffer + len(frame)) + ldc(0x2A) + wait
+assert len(root) <= root_buffer - image_start
+root = (root.ljust(64, bytes(1)) + frame + bytes([0x5A])).ljust(204, bytes(1))
+(folder / "distribuido.boot").write_bytes(bytes([len(root)]) + root)
+
 PY
 
 "$report/ovcl-t425-vm" "$report/rede.t425vm" 2000 "$report/envio.bin" "$report/recepcao.bin" \
@@ -99,6 +114,19 @@ grep -q 'invalid or unreadable link bootstrap image' "$report/bootstrap-invalido
 QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
     "$root/tests/r7d/test_virtual_execution.py" "$report" raiz.boot | tee "$report/bootstrap.log"
 grep -qx 'OVCL_VIRTUAL_ROOT_BOOT=PASS' "$report/bootstrap.log"
+
+if "$report/ovcl-t425-vm" --root-bootstrap "$report/rede.t425vm" 2 \
+    "$report/distribuido.boot" --boot-from-link >"$report/boot-limite.log" 2>&1; then
+    printf 'O executor aceitou um nó que ainda não iniciou.\n' >&2
+    exit 1
+fi
+grep -q 'node 1 did not boot from a link' "$report/boot-limite.log"
+
+QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
+    "$root/tests/r7d/test_virtual_execution.py" "$report" distribuido.boot --distributed \
+    | tee "$report/boot-distribuido.log"
+grep -qx 'OVCL_GUI_DISTRIBUTED_BOOT=PASS' "$report/boot-distribuido.log"
+
 
 "$report/ovcl-t425-vm" --root-bootstrap "$report/rede.t425vm" 2000 \
     "$report/fluxo.boot" "$report/node1.bin" | tee "$report/fluxo.log"

@@ -280,7 +280,7 @@ int main(int argc, char **argv)
         --argc;
     }
     if (argc < 4 || argc - 3 > (int)T425_VM_NODE_MAX + 1) {
-        fputs("usage: ovcl-t425-vm [--debug] [--root-bootstrap|--hostio] topology.t425vm rounds node0 [node1.bin ...]\n", stderr);
+        fputs("usage: ovcl-t425-vm [--debug] [--root-bootstrap|--hostio] topology.t425vm rounds node0 [node1.bin|--boot-from-link ...]\n", stderr);
         return 2;
     }
     char *end;
@@ -344,10 +344,20 @@ int main(int argc, char **argv)
     }
     exec.rounds = 0;
     for (size_t i = 0; i < count; ++i) {
+        const bool wait_on_link = strcmp(argv[i + 3], "--boot-from-link") == 0;
+        if (wait_on_link) {
+            bool connected = false;
+            for (size_t port = 0; port <= T425_VM_LINK_MAX; ++port)
+                connected |= vm.nodes[i].links[port].connected;
+            if (i == 0 || !connected) {
+                fprintf(stderr, "node %zu cannot boot as a remote node without a connected link\n", i);
+                goto cleanup;
+            }
+        }
         const bool boot = root_bootstrap && i == 0;
-        bool loaded_image = boot
+        bool loaded_image = wait_on_link || (boot
             ? boot_root(&root, &vm, &transport, host, cores[i], argv[i + 3])
-            : load_core(cores[i], argv[i + 3]);
+            : load_core(cores[i], argv[i + 3]));
         if (!loaded_image) {
             fprintf(stderr, "invalid or unreadable %s image for node %zu: %s\n",
                     boot ? "link bootstrap" : "RAM", i, argv[i + 3]);
@@ -410,9 +420,18 @@ int main(int argc, char **argv)
             remaining = 0;
     }
     print_snapshot(&vm, totals);
-    for (size_t i = 0; i < count; ++i)
+    for (size_t i = 0; i < count; ++i) {
         if (cores[i]->cpu.error)
             status = 1;
+        if (strcmp(argv[i + 3], "--boot-from-link") == 0) {
+            if (cores[i]->boot_state != T425_BOOT_RUNNING) {
+                fprintf(stderr, "node %zu did not boot from a link within the round limit\n", i);
+                status = 1;
+            } else {
+                printf("OVCL_VM_LINK_BOOT node=%zu port=%u\n", i, (unsigned)cores[i]->bootstrap_link);
+            }
+        }
+    }
     if (root_bootstrap) {
         if (root.next_byte != EOF || !t425_vm_host_adapter_write_ready(&root.adapter)) {
             fputs("root left unread boot input at the end of the run\n", stderr);

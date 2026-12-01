@@ -11,6 +11,7 @@ NODE_FIELDS = (
     ("ClockMHz", "integer", 20),
     ("MemoryBytes", "integer", 4194304),
     *((f"Link{index}", "string", "") for index in range(4)),
+    ("BootMode", "enum", "IMAGE"),
     ("BootSource", "string", ""),
     ("RuntimeTarget", "string", ""),
 )

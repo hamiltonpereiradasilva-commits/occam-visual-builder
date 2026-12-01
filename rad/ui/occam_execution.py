@@ -298,6 +298,11 @@ class OccamExecution(QObject):
             root_mode = None
             for index, node in enumerate(nodes):
                 properties = node["properties"]
+                if properties.get("BootMode") == "LINK":
+                    if index == 0:
+                        raise ValueError("O nó raiz precisa de uma imagem em BootSource.")
+                    images.append("--boot-from-link")
+                    continue
                 source = properties["BootSource"].strip()
                 if not source:
                     raise ValueError(f"{properties['NodeID']}: informe a imagem em BootSource.")

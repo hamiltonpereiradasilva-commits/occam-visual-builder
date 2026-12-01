@@ -151,9 +151,24 @@ escreve no console e encerra pelo protocolo.
 
 No Mac, o commit `3b760f8` executou o Hello real pela linha de
 comando com `OVCL_VM_HELLO_BTL=PASS`. A etapa adicional
-`OVCL_GUI_HELLO_BTL=PASS` verifica a mesma imagem pelo botão Run.
-Os demais serviços do IServer e o boot distribuído continuam
-pendentes.
+`OVCL_GUI_HELLO_BTL=PASS` também passou no Mac pelo botão Run,
+no commit `e5fbb7b`.
+
+### Boot distribuído
+
+Configure `BootMode=LINK` em um nó T425 secundário para que ele
+espere código em uma porta conectada. O nó raiz continua usando
+`BootMode=IMAGE` e precisa executar um programa que envie o bloco
+de bootstrap pelo link da rede. Quando o nó secundário recebe o
+bloco, a rotina de bootstrap do próprio T425 carrega e inicia
+o código recebido.
+
+O teste `OVCL_GUI_DISTRIBUTED_BOOT=PASS` inicia o nó raiz pelo Link0.
+O programa raiz envia 96 bytes de código ao nó secundário, que
+inicia pelo Link2 e depois recebe e lê o byte de aplicação `0x5A`.
+O teste confere a execução pelo Run e os contadores nas duas pontas.
+O boot distribuído de uma rede inteira compilada pela toolchain
+INMOS continua pendente.
 
 ### Transporte entre nós
 
