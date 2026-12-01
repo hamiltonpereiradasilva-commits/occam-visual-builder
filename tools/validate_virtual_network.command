@@ -54,6 +54,11 @@ receiver = transfer(0x80000018, 0xF7) + ldc(buffer) + bytes([0xF1]) + wait
 assert max(len(sender), len(receiver)) <= buffer - image_start
 (folder / "envio.bin").write_bytes(sender.ljust(buffer - image_start, bytes(1)) + bytes([0x5A]))
 (folder / "recepcao.bin").write_bytes(receiver.ljust(buffer - image_start + 1, bytes(1)))
+# The hardware bootstrap places the workspace just past the payload.
+# Pad the payload to keep workspace writes clear of the send buffer.
+boot = (folder / "envio.bin").read_bytes().ljust(128, bytes(1))
+(folder / "raiz.boot").write_bytes(bytes([len(boot)]) + boot)
+(folder / "truncado.boot").write_bytes(bytes([len(boot)]) + boot[:-1])
 PY
 
 "$report/ovcl-t425-vm" "$report/rede.t425vm" 2000 "$report/envio.bin" "$report/recepcao.bin" \
@@ -66,3 +71,13 @@ printf 'OVCL_VM_PROGRAM_LINK=PASS\n'
 QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
     "$root/tests/r7d/test_virtual_execution.py" "$report" | tee "$report/rad-ovcl.log"
 grep -qx 'OVCL_VIRTUAL_RUN=PASS' "$report/rad-ovcl.log"
+
+if "$report/ovcl-t425-vm" --root-bootstrap "$report/rede.t425vm" 2000 \
+    "$report/truncado.boot" "$report/recepcao.bin" >"$report/bootstrap-invalido.log" 2>&1; then
+    printf 'O executor aceitou uma imagem de bootstrap truncada.\n' >&2
+    exit 1
+fi
+grep -q 'invalid or unreadable link bootstrap image' "$report/bootstrap-invalido.log"
+QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
+    "$root/tests/r7d/test_virtual_execution.py" "$report" raiz.boot | tee "$report/bootstrap.log"
+grep -qx 'OVCL_VIRTUAL_ROOT_BOOT=PASS' "$report/bootstrap.log"

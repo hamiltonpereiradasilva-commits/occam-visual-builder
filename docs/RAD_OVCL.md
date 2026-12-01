@@ -114,7 +114,18 @@ formulário salvo. A saída aparece em **Build / Output** e em
 `~/Downloads/occam-rede-*/execucao.log`. **Stop** encerra o processo
 da rede. O teste pela interface emite `OVCL_VIRTUAL_RUN=PASS`.
 
-O boot distribuído de imagens INMOS `.btl` continua pendente.
+### Boot inicial pelo link
+
+O nó definido em `BootNode` também aceita um arquivo `.boot` em
+`BootSource`. O arquivo contém um byte de tamanho (2 a 255), seguido
+por exatamente essa quantidade de bytes de código. O executor envia o
+bloco pelo Link0 reservado ao host e deixa a rotina de bootstrap do
+T425 carregar e iniciar o programa. Os demais nós recebem imagens de
+RAM. O teste `OVCL_VIRTUAL_ROOT_BOOT=PASS` inicia esse fluxo pelo
+botão Run e confirma que o nó de destino recebeu `0x5A`.
+
+O boot completo de arquivos INMOS `.btl` ainda depende de streaming
+após o primeiro bloco, memória externa e serviços do IServer.
 
 ### Transporte entre nós
 

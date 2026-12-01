@@ -21,6 +21,8 @@ def main():
         "source/t425_vm/src/t425_vm_topology.c",
         "source/t425_vm/src/t425_vm_transport.c",
         "source/t425_vm/src/t425_vm_exec.c",
+        "source/t425_vm/src/t425_vm_host_adapter.c",
+        "source/t425_vm/src/t425_vm_user_link.c",
         "source/t425_vm/platform/posix/pico_queue.c",
         "source/t425_phy/rp2040/core_adapter/t425_core_phy_ipc.c",
     }

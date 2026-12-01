@@ -12,6 +12,7 @@ from rad.ui.ovcl_window import OVCLWindow
 
 def main():
     report = Path(sys.argv[1]).resolve()
+    source = sys.argv[2] if len(sys.argv) > 2 else "envio.bin"
     app = QApplication([])
     window = OVCLWindow()
     canvas = window.canvas
@@ -23,7 +24,7 @@ def main():
     receiver = canvas.add_component("T425", 24, 24)
     sender = canvas.add_component("T425", 180, 24)
     receiver.update_properties({"BootSource": "recepcao.bin"})
-    sender.update_properties({"BootSource": "envio.bin"})
+    sender.update_properties({"BootSource": source})
     network = canvas.add_component("TransputerNetwork", 24, 120)
     network.update_properties({"BootNode": sender.properties["NodeID"]})
     link = canvas.add_component("Link", 180, 120)
@@ -38,8 +39,10 @@ def main():
     execution.virtual_runner = str(report / "ovcl-t425-vm")
     errors = []
     execution.report_error = errors.append
+    home = report / f"gui-{source}"
+    home.mkdir()
     with (
-        patch("rad.ui.occam_execution.Path.home", return_value=report),
+        patch("rad.ui.occam_execution.Path.home", return_value=home),
         patch("rad.ui.occam_execution.QInputDialog.getInt", return_value=(2000, True)),
     ):
         execution.toolbar_actions["Run"].trigger()
@@ -56,7 +59,7 @@ def main():
         process.waitForFinished(2000)
         raise AssertionError("A execução da VM não terminou.")
     assert not errors, errors
-    logs = list((report / "Downloads").glob("occam-rede-*/execucao.log"))
+    logs = list((home / "Downloads").glob("occam-rede-*/execucao.log"))
     assert len(logs) == 1, logs
     output = logs[0].read_text(encoding="utf-8")
     assert "node=0 " in output and "Areg=0x0000002a" in output.splitlines()[0], output
@@ -65,7 +68,7 @@ def main():
     assert "run virtual: SUCCESS" in window.console.toPlainText()
     assert not execution.toolbar_actions["Stop"].isEnabled()
     window.close()
-    print("OVCL_VIRTUAL_RUN=PASS")
+    print("OVCL_VIRTUAL_ROOT_BOOT=PASS" if source.endswith(".boot") else "OVCL_VIRTUAL_RUN=PASS")
 
 
 if __name__ == "__main__":

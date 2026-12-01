@@ -1,12 +1,14 @@
 #include "ovcl_topology.h"
 #include "ovcl_vm_tx.h"
 #include "t425_vm_exec.h"
+#include "t425_vm_host_adapter.h"
 #include "t425_process.h"
 #include "t425_channel_compat_rx_adapter_07.h"
 
 #include <errno.h>
 #include <inttypes.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct {
     t425_channel_compat_input_t input;
@@ -20,6 +22,44 @@ static bool initialize_rx(t425_core_t *core, ovcl_vm_rx_t *rx)
     return t425_channel_compat_rx_adapter_07_init(
                &rx->adapter, core->phy, &rx->input, &core->channel_dma_memory) &&
            t425_core_channel_compat_profile_08_enable(core, &rx->adapter, lanes);
+}
+
+static bool initialize_links(t425_core_t *core)
+{
+    for (uint8_t link = 0; link <= T425_VM_LINK_MAX; ++link) {
+        if (!t425_core_channel_admission_configure_route(core, 0x80000000u + 4u * link, link, link) ||
+            !t425_core_channel_admission_configure_route(core, 0x80000010u + 4u * link, link, link))
+            return false;
+    }
+    return true;
+}
+
+static bool boot_root(
+    t425_vm_t *vm, t425_vm_transport_t *transport, t425_vm_endpoint_t endpoint,
+    t425_core_t *core, const char *path)
+{
+    uint8_t stream[257];
+    FILE *input = fopen(path, "rb");
+    if (!input)
+        return false;
+    const size_t bytes = fread(stream, 1, sizeof stream, input);
+    const bool valid = !ferror(input) && bytes >= 3u &&
+                       stream[0] >= 2u && bytes == (size_t)stream[0] + 1u;
+    fclose(input);
+    if (!valid)
+        return false;
+
+    t425_vm_host_adapter_t adapter = {0};
+    if (!t425_vm_host_adapter_init(&adapter, vm, transport, endpoint))
+        return false;
+    // Consume the boot-selection cycle, then clock the hardware bootstrap
+    // through its normal link receive path without running unrelated nodes.
+    bool ready = t425_core_system_step(core) && core->boot_state == T425_BOOT_WAIT_CONTROL;
+    for (size_t i = 0; ready && i < bytes; ++i)
+        ready = t425_vm_host_adapter_write(&adapter, stream[i]) == T425_VM_HOST_ADAPTER_OK &&
+                t425_core_system_step(core) && t425_vm_host_adapter_write_ready(&adapter);
+    t425_vm_host_adapter_destroy(&adapter);
+    return ready && core->boot_state == T425_BOOT_RUNNING && !core->cpu.error;
 }
 
 static bool load_core(t425_core_t *core, const char *path)
@@ -42,11 +82,6 @@ static bool load_core(t425_core_t *core, const char *path)
     core->boot_state = T425_BOOT_RUNNING;
     core->scheduler.running = 1u;
     core->scheduler.current_wdesc = core->cpu.WdescReg;
-    for (uint8_t link = 0; link <= T425_VM_LINK_MAX; ++link) {
-        if (!t425_core_channel_admission_configure_route(core, 0x80000000u + 4u * link, link, link) ||
-            !t425_core_channel_admission_configure_route(core, 0x80000010u + 4u * link, link, link))
-            return false;
-    }
     for (size_t i = 0; i < bytes; ++i)
         if (t425_memory_write_byte(&core->memory, T425_MEM_START + (uint32_t)i, image[i]))
             return false;
@@ -55,8 +90,13 @@ static bool load_core(t425_core_t *core, const char *path)
 
 int main(int argc, char **argv)
 {
+    const bool root_bootstrap = argc > 1 && strcmp(argv[1], "--root-bootstrap") == 0;
+    if (root_bootstrap) {
+        ++argv;
+        --argc;
+    }
     if (argc < 4 || argc - 3 > (int)T425_VM_NODE_MAX + 1) {
-        fprintf(stderr, "usage: %s topology.t425vm rounds node0.bin [node1.bin ...]\n", argv[0]);
+        fputs("usage: ovcl-t425-vm [--root-bootstrap] topology.t425vm rounds node0 [node1.bin ...]\n", stderr);
         return 2;
     }
     char *end;
@@ -118,8 +158,17 @@ int main(int argc, char **argv)
     }
     exec.rounds = 0;
     for (size_t i = 0; i < count; ++i) {
-        if (!load_core(cores[i], argv[i + 3])) {
-            fprintf(stderr, "invalid or unreadable RAM image for node %zu: %s\n", i, argv[i + 3]);
+        const bool boot = root_bootstrap && i == 0;
+        bool loaded_image = boot
+            ? boot_root(&vm, &transport, host, cores[i], argv[i + 3])
+            : load_core(cores[i], argv[i + 3]);
+        if (!loaded_image) {
+            fprintf(stderr, "invalid or unreadable %s image for node %zu: %s\n",
+                    boot ? "link bootstrap" : "RAM", i, argv[i + 3]);
+            goto cleanup;
+        }
+        if (!initialize_links(cores[i])) {
+            fprintf(stderr, "cannot configure links for node %zu\n", i);
             goto cleanup;
         }
         if (!initialize_rx(cores[i], &receivers[i])) {

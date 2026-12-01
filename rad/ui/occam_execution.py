@@ -142,18 +142,24 @@ class OccamExecution(QObject):
         try:
             manifest, nodes = virtual_topology_inputs(self.window.canvas.snapshot()["components"])
             images = []
-            for node in nodes:
+            root_bootstrap = False
+            for index, node in enumerate(nodes):
                 properties = node["properties"]
                 source = properties["BootSource"].strip()
                 if not source:
-                    raise ValueError(f"{properties['NodeID']}: informe a imagem de RAM em BootSource.")
+                    raise ValueError(f"{properties['NodeID']}: informe a imagem em BootSource.")
                 path = Path(source).expanduser()
                 if not path.is_absolute():
                     if self.window.form_path is None:
                         raise ValueError("Salve o formulário ou use caminhos absolutos em BootSource.")
                     path = self.window.form_path.parent / path
-                if path.suffix.lower() == ".btl":
-                    raise ValueError(f"{properties['NodeID']}: BootSource requer uma imagem de RAM.")
+                suffix = path.suffix.lower()
+                if suffix == ".btl":
+                    raise ValueError(f"{properties['NodeID']}: imagens INMOS .btl ainda requerem o IServer.")
+                if suffix == ".boot":
+                    if index != 0:
+                        raise ValueError("A imagem .boot deve pertencer ao nó definido em BootNode.")
+                    root_bootstrap = True
                 if not path.is_file():
                     raise ValueError(f"{properties['NodeID']}: imagem não encontrada: {path}")
                 images.append(str(path.resolve()))
@@ -197,7 +203,8 @@ class OccamExecution(QObject):
         self.sync_actions()
         self.window.output_dock.show()
         self.window.console.appendPlainText(f"Rede virtual T425: {len(nodes)} nó(s), {rounds} rodadas.")
-        process.start(str(runner), [str(topology), str(rounds), *images])
+        arguments = ["--root-bootstrap"] if root_bootstrap else []
+        process.start(str(runner), [*arguments, str(topology), str(rounds), *images])
 
     def finish_virtual(self, process, report, code, exit_status):
         if process is not self.virtual_process:
