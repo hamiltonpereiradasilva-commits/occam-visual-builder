@@ -26,6 +26,22 @@ static bool initialize_rx(t425_core_t *core, ovcl_vm_rx_t *rx)
            t425_core_channel_compat_profile_08_enable(core, &rx->adapter, lanes);
 }
 
+static void release_disabled_rx_owner(uint16_t node, t425_core_t *core, void *context)
+{
+    (void)core;
+    ovcl_vm_rx_t *receivers = context;
+    t425_channel_compat_input_t *input = &receivers[node].input;
+    if (!input->selected_owner_valid)
+        return;
+
+    /* The wakeup can disable its input without clearing the saved owner.
+     * Release that completed dispatch before another link requests IF Next. */
+    const t425_channel_compat_input_route_t *route = &input->selected_owner.route;
+    if (t425_channel_compat_input_route_valid(route) &&
+        !input->subsystem_enable_latch[route->shared_index])
+        (void)t425_channel_compat_input_clear_selected(input, route->architectural_channel, 0x002u);
+}
+
 static bool initialize_links(t425_core_t *core)
 {
     for (uint8_t link = 0; link <= T425_VM_LINK_MAX; ++link) {
@@ -339,7 +355,8 @@ int main(int argc, char **argv)
         goto cleanup;
     }
     transport_ready = t425_vm_transport_init(&transport, &vm);
-    if (!transport_ready || !t425_vm_exec_init(&exec, &vm, &transport, NULL, NULL)) {
+    if (!transport_ready || !t425_vm_exec_init(&exec, &vm, &transport,
+                                              release_disabled_rx_owner, receivers)) {
         fputs("cannot start VM scheduler\n", stderr);
         goto cleanup;
     }
@@ -455,7 +472,9 @@ int main(int argc, char **argv)
     }
     if (hostio) {
         if (!ovcl_hostio_finished(&service, &root.adapter)) {
-            fputs("HOSTIO did not complete SP.EXIT within the round limit\n", stderr);
+            fputs(exec.rounds >= rounds
+                      ? "HOSTIO did not complete SP.EXIT within the round limit\n"
+                      : "VM stopped before HOSTIO completed SP.EXIT\n", stderr);
             status = 1;
         } else if (!service.exit_ok) {
             fputs("HOSTIO program reported unsuccessful exit\n", stderr);

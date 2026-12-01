@@ -209,3 +209,12 @@ if [[ -n "${OCCAM_HOSTIO_BTL:-}" ]]; then
     grep -qx 'OVCL_VIRTUAL_BTL_RUN=PASS' "$report/hello-rad-ovcl.log"
     printf 'OVCL_GUI_HELLO_BTL=PASS\n'
 fi
+
+if [[ -n "${OCCAM_DISTRIBUTED_BTL:-}" ]]; then
+    "$report/ovcl-t425-vm" --hostio "$report/rede.t425vm" 1000000 \
+        "$OCCAM_DISTRIBUTED_BTL" --boot-from-link 2>&1 | tee "$report/distribuido-inmos.log"
+    grep -Fxq 'Distributed OCCAM: 90 -> 91' "$report/distribuido-inmos.log"
+    grep -qx 'OVCL_VM_LINK_BOOT node=1 port=2' "$report/distribuido-inmos.log"
+    grep -qx 'OVCL_HOSTIO=PASS exit=0' "$report/distribuido-inmos.log"
+    printf 'OVCL_VM_INMOS_DISTRIBUTED=PASS\n'
+fi

@@ -195,7 +195,10 @@ a imagem gerada pelo ICOLLECT com **Run** e grava os relatórios em
 `~/Downloads`. O marcador `OVCL_INMOS_DISTRIBUTED=PASS` exige que
 o secundário inicie pelo Link2, responda 91 ao receber 90, e que a
 raiz imprima a resposta e encerre pelo HOSTIO. A homologação com a
-toolchain INMOS do Mac está pendente.
+toolchain INMOS passou de OC a ICOLLECT no Mac no commit `2e7994d`.
+O executor foi validado no Linux com o mesmo `network-new.btl`. Para
+repetir a execução sem recompilar com INMOS, use
+`OCCAM_DISTRIBUTED_BTL=/caminho/network-new.btl ./tools/validate_virtual_network.command`.
 
 ### Transporte entre nós
 
@@ -266,6 +269,6 @@ a transmissão do Link1 do nó raiz para o Link2 do segundo nó.
 
 ## Pendências
 
-- Homologar no Mac o boot distribuído da imagem compilada pela toolchain INMOS.
+- Repetir no Mac o Run da imagem distribuída com a correção de recepção da VM.
 - Adicionar telemetria por porta para hardware físico.
 - Homologar a conexão física e os eventos do LinkUSB de ponta a ponta.
