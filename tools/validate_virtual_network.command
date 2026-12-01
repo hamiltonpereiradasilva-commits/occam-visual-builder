@@ -115,3 +115,5 @@ printf 'OVCL_VM_EXTERNAL_RAM_STREAM=PASS\n'
 QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
     "$root/tests/r7d/test_virtual_execution.py" "$report" --debug | tee "$report/depuracao.log"
 grep -qx 'OVCL_VM_DEBUG=PASS' "$report/depuracao.log"
+grep -qx 'OVCL_VM_BREAKPOINT=PASS' "$report/depuracao.log"
+grep -qx 'OVCL_VM_MEMORY_READ=PASS' "$report/depuracao.log"

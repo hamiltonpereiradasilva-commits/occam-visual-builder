@@ -47,6 +47,10 @@ class OccamExecution(QObject):
         self.debug_continue = debug_menu.addAction("Continuar", self.continue_debug)
         self.debug_pause = debug_menu.addAction("Pausar", self.pause_debug)
 
+        self.debug_break = debug_menu.addAction("Definir ponto de parada…", self.set_debug_break)
+        self.debug_clear = debug_menu.addAction("Remover ponto de parada…", self.clear_debug_break)
+        self.debug_memory = debug_menu.addAction("Ler memória…", self.read_virtual_memory)
+
         callbacks = {"Build": self.build, "Run": self.run, "Stop": self.stop}
         self.toolbar_actions = {}
         for toolbar in window.findChildren(QToolBar):
@@ -82,6 +86,9 @@ class OccamExecution(QObject):
         self.debug_start.setEnabled(not busy)
         self.debug_step.setEnabled(self.debug_paused)
         self.debug_continue.setEnabled(self.debug_paused)
+        self.debug_break.setEnabled(self.debug_paused)
+        self.debug_clear.setEnabled(self.debug_paused)
+        self.debug_memory.setEnabled(self.debug_paused)
         self.debug_pause.setEnabled(self.debug_active and self.debug_continuous)
         for name, action in self.toolbar_actions.items():
             action.setEnabled(busy if name == "Stop" else not busy)
@@ -184,6 +191,69 @@ class OccamExecution(QObject):
         self.debug_continuous = False
         self.sync_actions()
 
+    def select_debug_node(self, title):
+        if not self.debug_paused or self.virtual_process is None:
+            return None
+        nodes = self.virtual_process.property("node_ids")
+        node, accepted = QInputDialog.getItem(self.window, title, "Nó", nodes, 0, False)
+        return nodes.index(node) if accepted else None
+
+    def debug_address(self, title):
+        address, accepted = QInputDialog.getText(self.window, title, "Endereço hexadecimal")
+        if not accepted:
+            return None
+        address = address.strip()
+        if not re.fullmatch(r"(?:0[xX])?[0-9a-fA-F]{1,8}", address):
+            self.report_error("Informe um endereço hexadecimal de 32 bits.")
+            return None
+        return int(address, 16)
+
+    def set_debug_break(self):
+        title = "Definir ponto de parada"
+        node = self.select_debug_node(title)
+        if node is None:
+            return
+        address = self.debug_address(title)
+        if address is not None:
+            self.send_debug_command(f"break {node} {address:08x}\n".encode("ascii"))
+
+    def clear_debug_break(self):
+        node = self.select_debug_node("Remover ponto de parada")
+        if node is not None:
+            self.send_debug_command(f"clear {node}\n".encode("ascii"))
+
+    def read_virtual_memory(self):
+        title = "Ler memória"
+        node = self.select_debug_node(title)
+        if node is None:
+            return
+        address = self.debug_address(title)
+        if address is None:
+            return
+        count, accepted = QInputDialog.getInt(self.window, title, "Bytes", 16, 1, 256)
+        if accepted:
+            self.send_debug_command(f"read {node} {address:08x} {count}\n".encode("ascii"))
+
+    def show_debug_notification(self, process, line):
+        event, _, detail = line.partition(" ")
+        labels = {
+            "OVCL_DEBUG_BREAK_SET": "Ponto definido",
+            "OVCL_DEBUG_BREAK_CLEAR": "Ponto removido",
+            "OVCL_DEBUG_BREAK_HIT": "Ponto atingido",
+            "OVCL_DEBUG_MEMORY": "Memória",
+            "OVCL_DEBUG_ERROR": "Erro de depuração",
+        }
+        if event not in labels:
+            return False
+        if event == "OVCL_DEBUG_BREAK_HIT":
+            self.debug_continuous = False
+        nodes = process.property("node_ids")
+        match = re.match(r"node=(\d+)\b", detail)
+        if match and int(match[1]) < len(nodes):
+            detail = nodes[int(match[1])] + detail[match.end():]
+        self.window.console.appendPlainText(f"{labels[event]}: {detail}")
+        return True
+
     def send_debug_command(self, command):
         if not self.debug_paused or self.virtual_process is None:
             return
@@ -201,10 +271,12 @@ class OccamExecution(QObject):
             decoded = line.decode("utf-8", errors="replace")
             paused = re.fullmatch(r"OVCL_DEBUG_PAUSED round=(\d+)", decoded)
             if paused is None:
-                self.debug_snapshot.append(decoded)
+                if not self.show_debug_notification(process, decoded):
+                    self.debug_snapshot.append(decoded)
                 continue
-            self.apply_virtual_snapshot(process, "\n".join(self.debug_snapshot))
-            self.debug_snapshot.clear()
+            if self.debug_snapshot:
+                self.apply_virtual_snapshot(process, "\n".join(self.debug_snapshot))
+                self.debug_snapshot.clear()
             self.debug_paused = True
             if self.debug_continuous:
                 self.send_debug_command(b"continue\n")

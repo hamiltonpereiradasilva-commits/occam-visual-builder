@@ -77,12 +77,41 @@ def main():
             wait_until(execution.debug_step.isEnabled)
             assert window.statusBar().currentMessage() == "VM pausada na rodada 1"
             assert root_debugger.control.telemetry()["IPtr"] == "0x80000071"
+            sender_id = sender.properties["NodeID"]
+            with (
+                patch("rad.ui.occam_execution.QInputDialog.getItem", return_value=(sender_id, True)),
+                patch("rad.ui.occam_execution.QInputDialog.getText", return_value=("80000072", True)),
+            ):
+                execution.debug_break.trigger()
+                wait_until(execution.debug_step.isEnabled)
+                assert f"Ponto definido: {sender_id} address=0x80000072" in window.console.toPlainText()
+                execution.debug_continue.trigger()
+                wait_until(execution.debug_step.isEnabled)
+                assert f"Ponto atingido: {sender_id} address=0x80000072" in window.console.toPlainText()
+                assert root_debugger.control.telemetry()["IPtr"] == "0x80000072"
+                breakpoint_round = int(window.statusBar().currentMessage().split()[-1])
+                assert 1 < breakpoint_round < 129
+                execution.debug_clear.trigger()
+                wait_until(execution.debug_step.isEnabled)
+                assert f"Ponto removido: {sender_id}" in window.console.toPlainText()
             execution.debug_continue.trigger()
             assert execution.debug_pause.isEnabled()
             execution.debug_pause.trigger()
             wait_until(execution.debug_step.isEnabled)
-            assert window.statusBar().currentMessage() == "VM pausada na rodada 129"
+            assert window.statusBar().currentMessage() == f"VM pausada na rodada {breakpoint_round + 128}"
             assert receiver_debugger.control.telemetry()["Areg"] == "0x0000005a"
+            with (
+                patch("rad.ui.occam_execution.QInputDialog.getItem", return_value=(receiver_id, True)),
+                patch("rad.ui.occam_execution.QInputDialog.getText",
+                      side_effect=[("80000090", True), ("80001000", True)]),
+                patch("rad.ui.occam_execution.QInputDialog.getInt", return_value=(1, True)),
+            ):
+                execution.debug_memory.trigger()
+                wait_until(execution.debug_step.isEnabled)
+                assert f"Memória: {receiver_id} address=0x80000090 data=5a" in window.console.toPlainText()
+                execution.debug_memory.trigger()
+                wait_until(execution.debug_step.isEnabled)
+                assert "Erro de depuração: memory unavailable" in window.console.toPlainText()
             execution.debug_continue.trigger()
         wait_until(lambda: not execution.busy)
 
@@ -110,6 +139,8 @@ def main():
     print("OVCL_COREDEBUGGER=PASS")
     window.close()
     if debug:
+        print("OVCL_VM_BREAKPOINT=PASS")
+        print("OVCL_VM_MEMORY_READ=PASS")
         print("OVCL_VM_DEBUG=PASS")
     else:
         print("OVCL_VIRTUAL_ROOT_BOOT=PASS" if source.endswith(".boot") else "OVCL_VIRTUAL_RUN=PASS")

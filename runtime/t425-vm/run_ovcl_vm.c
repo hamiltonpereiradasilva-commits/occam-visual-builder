@@ -193,18 +193,76 @@ static void print_snapshot(
     print_link_totals(vm, totals);
 }
 
-static unsigned debug_batch(uint64_t rounds)
+typedef struct {
+    bool enabled;
+    uint32_t address;
+} ovcl_breakpoint_t;
+
+static void debug_read(t425_vm_t *vm, unsigned node, uint32_t address, unsigned count)
 {
-    char line[24];
-    printf("OVCL_DEBUG_PAUSED round=%" PRIu64 "\n", rounds);
-    fflush(stdout);
-    if (!fgets(line, sizeof line, stdin))
-        return 0;
-    if (strcmp(line, "step\n") == 0)
-        return 1;
-    if (strcmp(line, "continue\n") == 0)
-        return 128;
-    return 0;
+    uint8_t bytes[256];
+    if (node >= vm->count || count == 0 || count > sizeof bytes ||
+        UINT32_MAX - address < count - 1u) {
+        puts("OVCL_DEBUG_ERROR invalid memory range");
+        return;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        if (t425_memory_read_byte(&vm->nodes[node].core->memory, address + i, &bytes[i])) {
+            puts("OVCL_DEBUG_ERROR memory unavailable");
+            return;
+        }
+    }
+    printf("OVCL_DEBUG_MEMORY node=%u address=0x%08" PRIx32 " data=", node, address);
+    for (unsigned i = 0; i < count; ++i)
+        printf("%s%02x", i ? " " : "", (unsigned)bytes[i]);
+    putchar('\n');
+}
+
+static unsigned debug_batch(
+    t425_vm_t *vm, ovcl_breakpoint_t *breakpoints, uint64_t rounds)
+{
+    char line[64];
+    for (;;) {
+        printf("OVCL_DEBUG_PAUSED round=%" PRIu64 "\n", rounds);
+        fflush(stdout);
+        if (!fgets(line, sizeof line, stdin))
+            return 0;
+        if (strcmp(line, "step\n") == 0)
+            return 1;
+        if (strcmp(line, "continue\n") == 0)
+            return 128;
+
+        unsigned node, count;
+        uint32_t address;
+        char extra;
+        if (sscanf(line, "read %3u %8" SCNx32 " %3u %c",
+                   &node, &address, &count, &extra) == 3) {
+            debug_read(vm, node, address, count);
+        } else if (sscanf(line, "break %3u %8" SCNx32 " %c",
+                          &node, &address, &extra) == 2 && node < vm->count) {
+            breakpoints[node] = (ovcl_breakpoint_t){true, address};
+            printf("OVCL_DEBUG_BREAK_SET node=%u address=0x%08" PRIx32 "\n", node, address);
+        } else if (sscanf(line, "clear %3u %c", &node, &extra) == 1 && node < vm->count) {
+            breakpoints[node].enabled = false;
+            printf("OVCL_DEBUG_BREAK_CLEAR node=%u\n", node);
+        } else {
+            puts("OVCL_DEBUG_ERROR invalid command");
+        }
+    }
+}
+
+static bool debug_breakpoint(const t425_vm_t *vm, const ovcl_breakpoint_t *breakpoints)
+{
+    for (size_t node = 0; node < vm->count; ++node) {
+        const t425_core_t *core = vm->nodes[node].core;
+        if (breakpoints[node].enabled && core->step_instruction == 0 &&
+            !core->cpu.halted && core->cpu.IptrReg == breakpoints[node].address) {
+            printf("OVCL_DEBUG_BREAK_HIT node=%zu address=0x%08" PRIx32 "\n",
+                   node, core->cpu.IptrReg);
+            return true;
+        }
+    }
+    return false;
 }
 
 int main(int argc, char **argv)
@@ -305,10 +363,11 @@ int main(int argc, char **argv)
     ovcl_link_totals_t totals[T425_VM_NODE_MAX + 1u][T425_VM_LINK_MAX + 1u] = {0};
     status = 0;
     unsigned remaining = 0;
+    ovcl_breakpoint_t breakpoints[T425_VM_NODE_MAX + 1u] = {0};
     for (uintmax_t i = 0; i < rounds && status == 0; ++i) {
         if (debug && remaining == 0) {
             print_snapshot(&vm, totals);
-            remaining = debug_batch(exec.rounds);
+            remaining = debug_batch(&vm, breakpoints, exec.rounds);
             if (!remaining) {
                 fputs("debug session ended before the requested rounds\n", stderr);
                 status = 1;
@@ -335,6 +394,8 @@ int main(int argc, char **argv)
             }
         }
         sample_link_slots(&vm, totals, true);
+        if (debug && !status && i + 1 < rounds && debug_breakpoint(&vm, breakpoints))
+            remaining = 0;
     }
     print_snapshot(&vm, totals);
     for (size_t i = 0; i < count; ++i)

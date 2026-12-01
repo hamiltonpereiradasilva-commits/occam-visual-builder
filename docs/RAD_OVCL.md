@@ -176,8 +176,19 @@ rodadas escolhido ao iniciar é o limite da sessão. **Stop** encerra
 a VM.
 
 O teste automatizado emite `OVCL_VM_DEBUG=PASS` após conferir início
-pausado, avanço, pausa após continuar e conclusão. Pontos de parada por
-endereço e leitura da memória durante a execução continuam pendentes.
+pausado, avanço, pausa após continuar e conclusão. O commit
+`5985bd8` passou no Mac.
+
+Enquanto a VM está pausada, **Definir ponto de parada…** permite
+selecionar um nó e um endereço hexadecimal de 32 bits. Cada nó tem
+um ponto ativo por sessão. Ao continuar, a VM pausa antes de buscar
+uma instrução nesse endereço. **Remover ponto de parada…** limpa
+o ponto do nó selecionado.
+
+**Ler memória…** mostra no painel **Build / Output** de 1 a 256 bytes
+consecutivos a partir de um endereço no nó escolhido. Regiões
+indisponíveis são informadas e a VM permanece pausada. Os testes
+emitem `OVCL_VM_BREAKPOINT=PASS` e `OVCL_VM_MEMORY_READ=PASS`.
 
 ### Contadores da rede virtual
 
@@ -195,5 +206,5 @@ a transmissão do Link1 do nó raiz para o Link2 do segundo nó.
 ## Pendências
 
 - Integrar o boot distribuído de projetos INMOS à topologia salva.
-- Adicionar telemetria por porta para hardware físico e pontos de parada e leitura de memória ao CoreDebugger.
+- Adicionar telemetria por porta para hardware físico.
 - Homologar a conexão física e os eventos do LinkUSB de ponta a ponta.
