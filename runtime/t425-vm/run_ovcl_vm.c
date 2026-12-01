@@ -2,6 +2,7 @@
 #include "ovcl_vm_tx.h"
 #include "t425_vm_exec.h"
 #include "t425_vm_host_adapter.h"
+#include "t425_vm_memory_manager.h"
 #include "t425_process.h"
 #include "t425_channel_compat_rx_adapter_07.h"
 
@@ -34,32 +35,75 @@ static bool initialize_links(t425_core_t *core)
     return true;
 }
 
-static bool boot_root(
-    t425_vm_t *vm, t425_vm_transport_t *transport, t425_vm_endpoint_t endpoint,
-    t425_core_t *core, const char *path)
+typedef struct {
+    FILE *input;
+    t425_vm_host_adapter_t adapter;
+    int next_byte;
+    size_t sent;
+    t425_vm_memory_manager_t memory;
+    uint8_t *backing;
+} ovcl_root_boot_t;
+
+static int masked_external_write(void *context, uint32_t address, uint32_t value, uint32_t mask)
 {
-    uint8_t stream[257];
-    FILE *input = fopen(path, "rb");
-    if (!input)
+    uint8_t word[4];
+    if ((address & 3u) || !mask || mask > 15u ||
+        t425_vm_memory_manager_read(context, address, word, sizeof word))
+        return -1;
+    for (unsigned i = 0; i < sizeof word; ++i)
+        if (mask & (1u << i))
+            word[i] = (uint8_t)(value >> (8u * i));
+    return t425_vm_memory_manager_write(context, address, word, sizeof word);
+}
+
+static bool boot_root(
+    ovcl_root_boot_t *boot, t425_vm_t *vm, t425_vm_transport_t *transport,
+    t425_vm_endpoint_t endpoint, t425_core_t *core, const char *path)
+{
+    uint8_t code[UINT8_MAX];
+    boot->input = fopen(path, "rb");
+    if (!boot->input)
         return false;
-    const size_t bytes = fread(stream, 1, sizeof stream, input);
-    const bool valid = !ferror(input) && bytes >= 3u &&
-                       stream[0] >= 2u && bytes == (size_t)stream[0] + 1u;
-    fclose(input);
-    if (!valid)
+    const int length = fgetc(boot->input);
+    if (length < 2 || fread(code, 1, (size_t)length, boot->input) != (size_t)length)
+        return false;
+    boot->next_byte = fgetc(boot->input);
+    if (ferror(boot->input))
         return false;
 
-    t425_vm_host_adapter_t adapter = {0};
-    if (!t425_vm_host_adapter_init(&adapter, vm, transport, endpoint))
+    // Provide the same 4 MiB total RAM layout as the standalone T425-SIM.
+    const uint32_t external_bytes = 0x400000u - T425_INTERNAL_RAM_BYTES;
+    boot->backing = calloc(external_bytes, 1);
+    if (!boot->backing || t425_vm_memory_manager_init(&boot->memory) ||
+        t425_vm_memory_add_region(&boot->memory, T425_INTERNAL_RAM_BASE + T425_INTERNAL_RAM_BYTES,
+                                  external_bytes, boot->backing,
+                                  T425_VM_MEMORY_READ | T425_VM_MEMORY_WRITE))
         return false;
-    // Consume the boot-selection cycle, then clock the hardware bootstrap
-    // through its normal link receive path without running unrelated nodes.
-    bool ready = t425_core_system_step(core) && core->boot_state == T425_BOOT_WAIT_CONTROL;
-    for (size_t i = 0; ready && i < bytes; ++i)
-        ready = t425_vm_host_adapter_write(&adapter, stream[i]) == T425_VM_HOST_ADAPTER_OK &&
-                t425_core_system_step(core) && t425_vm_host_adapter_write_ready(&adapter);
-    t425_vm_host_adapter_destroy(&adapter);
-    return ready && core->boot_state == T425_BOOT_RUNNING && !core->cpu.error;
+    t425_memory_set_external_backend(&core->memory, t425_vm_memory_manager_external_read,
+                                     t425_vm_memory_manager_external_write, &boot->memory);
+    t425_memory_set_external_masked_write_backend(&core->memory, masked_external_write);
+
+    if (!t425_vm_host_adapter_init(&boot->adapter, vm, transport, endpoint) ||
+        !t425_core_system_step(core) || core->boot_state != T425_BOOT_WAIT_CONTROL)
+        return false;
+    for (int index = -1; index < length; ++index) {
+        uint8_t byte = index < 0 ? (uint8_t)length : code[index];
+        if (t425_vm_host_adapter_write(&boot->adapter, byte) != T425_VM_HOST_ADAPTER_OK ||
+            !t425_core_system_step(core) || !t425_vm_host_adapter_write_ready(&boot->adapter))
+            return false;
+    }
+    return core->boot_state == T425_BOOT_RUNNING && !core->cpu.error;
+}
+
+static bool stream_boot_byte(ovcl_root_boot_t *boot)
+{
+    if (boot->next_byte != EOF && t425_vm_host_adapter_write_ready(&boot->adapter)) {
+        if (t425_vm_host_adapter_write(&boot->adapter, (uint8_t)boot->next_byte) != T425_VM_HOST_ADAPTER_OK)
+            return false;
+        boot->next_byte = fgetc(boot->input);
+        ++boot->sent;
+    }
+    return !ferror(boot->input);
 }
 
 static bool load_core(t425_core_t *core, const char *path)
@@ -113,6 +157,7 @@ int main(int argc, char **argv)
     t425_vm_endpoint_t host;
     t425_vm_transport_t transport = {0};
     t425_vm_exec_t exec = {0};
+    ovcl_root_boot_t root = {0};
     bool transport_ready = false;
     int status = 1;
     ovcl_vm_rx_t *receivers = calloc(count, sizeof(*receivers));
@@ -160,7 +205,7 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < count; ++i) {
         const bool boot = root_bootstrap && i == 0;
         bool loaded_image = boot
-            ? boot_root(&vm, &transport, host, cores[i], argv[i + 3])
+            ? boot_root(&root, &vm, &transport, host, cores[i], argv[i + 3])
             : load_core(cores[i], argv[i + 3]);
         if (!loaded_image) {
             fprintf(stderr, "invalid or unreadable %s image for node %zu: %s\n",
@@ -179,6 +224,11 @@ int main(int argc, char **argv)
 
     status = 0;
     for (uintmax_t i = 0; i < rounds && status == 0; ++i) {
+        if (root_bootstrap && !stream_boot_byte(&root)) {
+            fputs("cannot stream boot input after the first block\n", stderr);
+            status = 1;
+            break;
+        }
         if (t425_vm_exec_round(&exec) != T425_VM_EXEC_OK) {
             status = 1;
             break;
@@ -201,9 +251,21 @@ int main(int argc, char **argv)
         if (core->cpu.error)
             status = 1;
     }
+    if (root_bootstrap) {
+        if (root.next_byte != EOF || !t425_vm_host_adapter_write_ready(&root.adapter)) {
+            fputs("root left unread boot input at the end of the run\n", stderr);
+            status = 1;
+        } else if (!status) {
+            printf("OVCL_BOOT_STREAM=PASS bytes=%zu\n", root.sent);
+        }
+    }
     printf("OVCL_T425_VM=%s rounds=%" PRIu64 "\n", status ? "FAIL" : "PASS", exec.rounds);
 
 cleanup:
+    if (root.input)
+        fclose(root.input);
+    t425_vm_host_adapter_destroy(&root.adapter);
+    free(root.backing);
     t425_vm_exec_destroy(&exec);
     if (transport_ready)
         t425_vm_transport_destroy(&transport);

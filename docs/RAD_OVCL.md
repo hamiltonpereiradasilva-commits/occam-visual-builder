@@ -118,14 +118,23 @@ da rede. O teste pela interface emite `OVCL_VIRTUAL_RUN=PASS`.
 
 O nó definido em `BootNode` também aceita um arquivo `.boot` em
 `BootSource`. O arquivo contém um byte de tamanho (2 a 255), seguido
-por exatamente essa quantidade de bytes de código. O executor envia o
+por essa quantidade de bytes de código e, opcionalmente, dados adicionais. O executor envia o
 bloco pelo Link0 reservado ao host e deixa a rotina de bootstrap do
 T425 carregar e iniciar o programa. Os demais nós recebem imagens de
 RAM. O teste `OVCL_VIRTUAL_ROOT_BOOT=PASS` inicia esse fluxo pelo
-botão Run e confirma que o nó de destino recebeu `0x5A`.
+botão Run e confirma que o nó de destino recebeu `0x5A`. O commit
+`4ac9b55` passou nesse teste no Mac.
 
-O boot completo de arquivos INMOS `.btl` ainda depende de streaming
-após o primeiro bloco, memória externa e serviços do IServer.
+Após o primeiro bloco, o executor entrega os bytes restantes pelo
+Link0, um por vez, conforme o programa os consome. O nó raiz tem o
+mesmo mapa de 4 MiB de RAM do T425-SIM standalone. O teste
+`OVCL_VM_EXTERNAL_RAM_STREAM=PASS` confirma que o programa recebeu
+os bytes adicionais em RAM externa e os leu na ordem correta.
+Também verifica que a execução acusa erro se terminar com bytes
+pendentes no link.
+
+O boot completo de arquivos INMOS `.btl` ainda depende dos serviços
+HOSTIO do IServer e da validação com uma imagem INMOS real.
 
 ### Transporte entre nós
 

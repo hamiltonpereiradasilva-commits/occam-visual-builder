@@ -59,6 +59,15 @@ assert max(len(sender), len(receiver)) <= buffer - image_start
 boot = (folder / "envio.bin").read_bytes().ljust(128, bytes(1))
 (folder / "raiz.boot").write_bytes(bytes([len(boot)]) + boot)
 (folder / "truncado.boot").write_bytes(bytes([len(boot)]) + boot[:-1])
+(folder / "nao-lido.boot").write_bytes(bytes([len(boot)]) + boot + bytes([0xFF]))
+
+external = 0x80001000
+# Receive two stream bytes on Link0 into external RAM and read them back.
+stream = (
+    ldc(external) + ldc(0x80000010) + ldc(2) + bytes([0xF7])
+    + ldc(external) + bytes([0xF1]) + ldc(external + 1) + bytes([0xF1]) + wait
+).ljust(128, bytes(1))
+(folder / "fluxo.boot").write_bytes(bytes([len(stream)]) + stream + bytes([0x12, 0xA7]))
 PY
 
 "$report/ovcl-t425-vm" "$report/rede.t425vm" 2000 "$report/envio.bin" "$report/recepcao.bin" \
@@ -81,3 +90,15 @@ grep -q 'invalid or unreadable link bootstrap image' "$report/bootstrap-invalido
 QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
     "$root/tests/r7d/test_virtual_execution.py" "$report" raiz.boot | tee "$report/bootstrap.log"
 grep -qx 'OVCL_VIRTUAL_ROOT_BOOT=PASS' "$report/bootstrap.log"
+
+"$report/ovcl-t425-vm" --root-bootstrap "$report/rede.t425vm" 2000 \
+    "$report/fluxo.boot" "$report/node1.bin" | tee "$report/fluxo.log"
+grep -q '^node=0 .*Areg=0x000000a7 Breg=0x00000012 .*cpu_error=0$' "$report/fluxo.log"
+grep -qx 'OVCL_BOOT_STREAM=PASS bytes=2' "$report/fluxo.log"
+if "$report/ovcl-t425-vm" --root-bootstrap "$report/rede.t425vm" 2000 \
+    "$report/nao-lido.boot" "$report/recepcao.bin" >"$report/fluxo-nao-lido.log" 2>&1; then
+    printf 'O executor aceitou um fluxo com bytes não lidos.\n' >&2
+    exit 1
+fi
+grep -q 'root left unread boot input' "$report/fluxo-nao-lido.log"
+printf 'OVCL_VM_EXTERNAL_RAM_STREAM=PASS\n'
