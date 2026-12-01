@@ -1,0 +1,131 @@
+#include "ovcl_topology.h"
+#include "t425_vm_exec.h"
+#include "t425_process.h"
+
+#include <errno.h>
+#include <inttypes.h>
+#include <stdlib.h>
+
+static bool load_core(t425_core_t *core, const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return false;
+    // Keep the initial workspace clear of the image and bootstrap area.
+    const uint32_t workspace = T425_INTERNAL_RAM_END - 16u;
+    const size_t max_image = workspace - 256u - T425_MEM_START;
+    uint8_t image[T425_INTERNAL_RAM_BYTES];
+    size_t bytes = fread(image, 1, sizeof image, file);
+    bool valid = !ferror(file) && bytes > 0 && bytes <= max_image;
+    fclose(file);
+    if (!valid)
+        return false;
+
+    core->cpu.IptrReg = T425_MEM_START;
+    core->cpu.WdescReg = workspace | T425_PRIORITY_LOW;
+    core->boot_state = T425_BOOT_RUNNING;
+    core->scheduler.running = 1u;
+    core->scheduler.current_wdesc = core->cpu.WdescReg;
+    for (size_t i = 0; i < bytes; ++i)
+        if (t425_memory_write_byte(&core->memory, T425_MEM_START + (uint32_t)i, image[i]))
+            return false;
+    return true;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 4 || argc - 3 > (int)T425_VM_NODE_MAX + 1) {
+        fprintf(stderr, "usage: %s topology.t425vm rounds node0.bin [node1.bin ...]\n", argv[0]);
+        return 2;
+    }
+    char *end;
+    errno = 0;
+    const uintmax_t rounds = strtoumax(argv[2], &end, 10);
+    if (errno || end == argv[2] || *end || rounds == 0 || rounds > 1000000) {
+        fputs("rounds must be between 1 and 1000000\n", stderr);
+        return 2;
+    }
+
+    const size_t count = (size_t)(argc - 3);
+    t425_core_t **cores = calloc(count, sizeof(*cores));
+    t425_vm_t vm = {0};
+    t425_vm_endpoint_t host;
+    t425_vm_transport_t transport = {0};
+    t425_vm_exec_t exec = {0};
+    bool transport_ready = false;
+    int status = 1;
+    if (!cores) {
+        fputs("cannot allocate VM cores\n", stderr);
+        return 1;
+    }
+
+    for (size_t i = 0; i < count; ++i) {
+        cores[i] = calloc(1, sizeof(*cores[i]));
+        if (!cores[i]) {
+            fprintf(stderr, "cannot allocate core for node %zu\n", i);
+            goto cleanup;
+        }
+        t425_core_reset(cores[i]);
+    }
+
+    FILE *topology = fopen(argv[1], "r");
+    if (!topology) {
+        perror(argv[1]);
+        goto cleanup;
+    }
+    bool loaded = ovcl_load_topology(topology, cores, count, &vm, &host);
+    fclose(topology);
+    if (!loaded) {
+        fputs("invalid topology or number of RAM images\n", stderr);
+        goto cleanup;
+    }
+    transport_ready = t425_vm_transport_init(&transport, &vm);
+    if (!transport_ready || !t425_vm_exec_init(&exec, &vm, &transport, NULL, NULL)) {
+        fputs("cannot start VM scheduler\n", stderr);
+        goto cleanup;
+    }
+
+    // The native VM transport presents reset and release on its first rounds.
+    for (unsigned i = 0; i < 2; ++i) {
+        if (t425_vm_exec_round(&exec) != T425_VM_EXEC_OK) {
+            fputs("VM reset failed\n", stderr);
+            goto cleanup;
+        }
+    }
+    exec.rounds = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (!load_core(cores[i], argv[i + 3])) {
+            fprintf(stderr, "invalid or unreadable RAM image for node %zu: %s\n", i, argv[i + 3]);
+            goto cleanup;
+        }
+    }
+
+    status = 0;
+    for (uintmax_t i = 0; i < rounds; ++i) {
+        if (t425_vm_exec_round(&exec) != T425_VM_EXEC_OK) {
+            status = 1;
+            break;
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const t425_core_t *core = cores[i];
+        printf("node=%zu IPtr=0x%08" PRIx32 " Wdesc=0x%08" PRIx32
+               " Areg=0x%08" PRIx32 " Breg=0x%08" PRIx32 " Creg=0x%08" PRIx32
+               " instructions=%" PRIu64 " cpu_error=%u\n",
+               i, core->cpu.IptrReg, core->cpu.WdescReg,
+               core->cpu.A, core->cpu.B, core->cpu.C, core->instructions, (unsigned)core->cpu.error);
+        if (core->cpu.error)
+            status = 1;
+    }
+    printf("OVCL_T425_VM=%s rounds=%" PRIu64 "\n", status ? "FAIL" : "PASS", exec.rounds);
+
+cleanup:
+    t425_vm_exec_destroy(&exec);
+    if (transport_ready)
+        t425_vm_transport_destroy(&transport);
+    t425_vm_destroy(&vm);
+    for (size_t i = 0; i < count; ++i)
+        free(cores[i]);
+    free(cores);
+    return status;
+}

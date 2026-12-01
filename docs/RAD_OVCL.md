@@ -61,8 +61,9 @@ Ao concluir Run com sucesso, o LinkMonitor mostra os totais de transmissão
 e confirmação informados pelo T425-SIM. Os valores são da execução inteira.
 O runtime atual não informa recepção ou contadores por porta. Os valores
 são limpos ao abrir outro projeto ou iniciar outra execução. O teste
-nativo compara a tabela com o resumo final do simulador e emite
-`OVCL_LINKMONITOR_NATIVE=PASS` quando os valores conferem.
+nativo compara a tabela com o resumo final do simulador. Em 1 de dezembro
+de 2026, o commit `747eec9` passou no Mac com
+`OVCL_LINKMONITOR_NATIVE=PASS (TX=32, ACK=32)`.
 
 ## Rede física e virtual
 
@@ -94,6 +95,20 @@ O executável homologado ainda usa sua inicialização de um único nó.
 O teste `runtime/t425-vm/test_ovcl_topology.c` usa a implementação
 `t425_vm_topology.c` da distribuição do T425-SIM e um manifesto de dois
 nós com a conexão `link 0 1 1 2`.
+
+### Executor de rede virtual
+
+`./tools/validate_virtual_network.command` compila um executor separado
+usando a base de fontes local do T425-SIM e testa dois cores. Cada core
+carrega uma imagem de instruções em RAM e executa pelo agendador nativo.
+O teste confirma que a primeira instrução de cada imagem deixa um
+valor distinto em Areg. O relatório inclui IPtr, Wdesc, Areg, Breg e Creg.
+
+O executor recebe uma topologia `.t425vm`, um número de rodadas e uma
+imagem binária de RAM por nó, em ordem de ID. As imagens de RAM
+são programas de instruções para o teste de cores. O boot distribuído
+de imagens INMOS e a integração do executor ao Run da RAD/OVCL
+continuam pendentes.
 
 ## Pendências
 

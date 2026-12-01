@@ -1,0 +1,48 @@
+"""Build the OVCL VM runner from the local T425-SIM source baseline."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline", type=Path, help="T425-SIM baseline directory")
+    parser.add_argument("output", type=Path, help="destination for the runner binary")
+    args = parser.parse_args()
+    baseline = args.baseline.resolve()
+    units = json.loads((baseline / "tools/t425_sim/units.json").read_text())
+    vm_units = {
+        "source/t425_vm/src/t425_vm_topology.c",
+        "source/t425_vm/src/t425_vm_transport.c",
+        "source/t425_vm/src/t425_vm_exec.c",
+        "source/t425_vm/platform/posix/pico_queue.c",
+        "source/t425_phy/rp2040/core_adapter/t425_core_phy_ipc.c",
+    }
+    sources = [baseline / name for name in units
+               if name.startswith("source/t425_core/") or name in vm_units]
+    source = baseline / "source"
+    includes = [source / name for name in (
+        "t425_vm/include", "t425_vm/platform/posix/include",
+        "t425_phy/rp2040/core_adapter",
+        *(f"t425_core/{name}" for name in (
+            "include", "channel", "process", "scheduler", "timer", "microcode", "phy",
+        )),
+    )]
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([
+        os.environ.get("CC", "cc"), "-std=c11", "-O2", "-pthread",
+        "-include", "stdlib.h", "-D_DEFAULT_SOURCE", "-D_POSIX_C_SOURCE=200809L",
+        *(f"-I{path}" for path in includes),
+        *(str(path) for path in sources),
+        str(HERE / "ovcl_topology.c"), str(HERE / "run_ovcl_vm.c"),
+        "-o", str(args.output),
+    ], check=True)
+
+
+if __name__ == "__main__":
+    main()
