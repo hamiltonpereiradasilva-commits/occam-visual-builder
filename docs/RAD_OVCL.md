@@ -22,6 +22,16 @@ O repositório guarda o código, os recursos visuais e os testes. A execução
 em outra máquina requer Python com PySide6. As funções que dependem do
 runtime e da toolchain requerem as instalações locais correspondentes.
 
+## Compilar e executar projetos OCCAM
+
+Na RAD/OVCL, abra um arquivo `project.occam.json` pelo menu **Execução OCCAM**.
+Use **Build**, **Run** e **Stop** para compilar, executar a imagem validada e
+cancelar a operação. O painel **Build / Output** mostra a saída e os relatórios.
+
+O controlador usa a configuração `.pgm` do projeto e o runtime aprovado
+da instalação local. Formulários que contêm topologia Transputer ainda não
+podem ser compilados ou executados por esse fluxo.
+
 ## Pendências
 
 - Integrar a topologia salva à execução no runtime.

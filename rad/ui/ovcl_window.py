@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from rad.ui import main_window as base
 from rad.ui.compact_window import CompactWindow
 from rad.ui.advanced_window import self_test
+from rad.ui.occam_execution import OccamExecution
 
 from rad.components.registry import (
     CATEGORIES, REGISTRY
@@ -41,6 +42,16 @@ class OVCLWindow(CompactWindow):
         )
 
         self.install_catalog()
+        self.occam_execution = OccamExecution(self)
+
+    def closeEvent(self, event):
+        if self.occam_execution.busy:
+            self.statusBar().showMessage(
+                "Aguarde a execução ou use Stop antes de fechar.", 5000
+            )
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def install_catalog(self):
 
