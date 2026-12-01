@@ -3,6 +3,11 @@ set -eu
 set -o pipefail
 
 root=${0:A:h:h}
+mode=()
+if [[ "${1:-}" == "--stop-only" ]]; then
+    mode=(--stop-only)
+    shift
+fi
 local_install=${1:-"$HOME/occam-visual-builder"}
 project=${2:-"$local_install/examples/hello/project.occam.json"}
 python="$local_install/.venv-rad/bin/python"
@@ -45,5 +50,5 @@ expected=()
 if [[ "$project" == "$local_install/examples/hello/project.occam.json" ]]; then
     expected=(--expect-stdout 'Hello world...')
 fi
-"$python" tests/r7d/validate_occam_native.py "$project" "$report" "${expected[@]}" \
+"$python" tests/r7d/validate_occam_native.py "$project" "$report" "${expected[@]}" "${mode[@]}" \
     2>&1 | tee "$report/execucao.log"

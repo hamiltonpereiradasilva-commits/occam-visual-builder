@@ -1,4 +1,4 @@
-"""Run the real Build and Run actions against a copy of a local OCCAM project."""
+"""Validate the real Build, Run and Stop actions against a copy of a local OCCAM project."""
 
 import argparse
 from pathlib import Path
@@ -48,13 +48,52 @@ def wait_for_operation(app, execution, action, stages, timeout, report, errors):
     return result
 
 
+def validate_stop(app, execution, report, errors):
+    controller = execution.controller
+    deadline = time.monotonic() + 30
+    process = None
+    try:
+        execution.toolbar_actions["Build"].trigger()
+        while controller.busy and time.monotonic() < deadline:
+            app.processEvents()
+            candidate = controller.process
+            stop = execution.toolbar_actions["Stop"]
+            if candidate is not None and candidate.poll() is None and stop.isEnabled():
+                process = candidate
+                stop.trigger()
+                break
+            time.sleep(0.05)
+        if process is None:
+            detail = errors[-1] if errors else (controller.last_result or {}).get(
+                "error", "Nenhum processo do compilador ativo."
+            )
+            raise RuntimeError(str(detail))
+        deadline = time.monotonic() + 15
+        while controller.busy and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.05)
+        result = controller.last_result or {}
+        stages = result.get("stages", ())
+        if (controller.busy or process.poll() is None or result.get("status") != "CANCELLED"
+                or not stages or stages[-1]["stage"] != "OC" or not stages[-1]["cancelled"]):
+            raise RuntimeError(f"Stop não confirmou o cancelamento de OC. Veja {report}")
+    finally:
+        if controller.busy:
+            controller.stop()
+            controller.wait(timeout=15)
+        execution.poll()
+        report.write_text(execution.window.console.toPlainText(), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
     parser.add_argument("report_dir", type=Path)
     parser.add_argument("--build-timeout", type=float, default=1800)
     parser.add_argument("--expect-stdout", default=None)
+    parser.add_argument("--stop-only", action="store_true")
     args = parser.parse_args()
+    marker = "OVCL_OCCAM_NATIVE_STOP" if args.stop_only else "OVCL_OCCAM_NATIVE"
 
     try:
         project = Project.open(args.project)
@@ -86,6 +125,12 @@ def main():
             detail = errors[-1] if errors else "A interface não abriu o projeto."
             raise RuntimeError(str(detail))
         try:
+            if args.stop_only:
+                print("Iniciando OC pela RAD/OVCL para testar o Stop…", flush=True)
+                validate_stop(app, execution, report, errors)
+                print("OVCL_OCCAM_NATIVE_STOP=PASS", flush=True)
+                print(f"Relatórios em {args.report_dir}")
+                return 0
             print("Compilando pelo botão Build da RAD/OVCL…", flush=True)
             wait_for_operation(
                 app, execution, execution.toolbar_actions["Build"],
@@ -105,7 +150,7 @@ def main():
         finally:
             window.close()
     except (OSError, RuntimeError, ValueError, KeyboardInterrupt) as error:
-        print(f"OVCL_OCCAM_NATIVE=FAIL — {error}", file=sys.stderr)
+        print(f"{marker}=FAIL — {error}", file=sys.stderr)
         return 1
     return 0
 

@@ -38,7 +38,17 @@ Com a instalação operacional em `~/occam-visual-builder`, rode
 `./tools/validate_occam_macos.command` a partir do checkout Git.
 O script usa uma cópia isolada do Hello em `~/Downloads`, verifica a
 identidade do runtime e a integridade da toolchain e executa Build e Run
-pela própria RAD/OVCL. O resultado esperado é `OVCL_OCCAM_NATIVE=PASS`.
+pela própria RAD/OVCL.
+
+Em 1 de dezembro de 2026, o commit `98681dc` passou no Mac. O Build
+concluiu OC, ILIST, ILINK, OCCONF e ICOLLECT. O Run exibiu
+`Hello world...` e terminou com código 0, `cpu_error=0` e
+`iserver_status=0`. O resultado foi `OVCL_OCCAM_NATIVE=PASS`.
+
+Para validar Stop num processo real, execute
+`./tools/validate_occam_macos.command --stop-only`. O teste solicita
+o cancelamento após o início de OC e verifica o encerramento do processo
+e o resultado `CANCELLED`. O marcador esperado é `OVCL_OCCAM_NATIVE_STOP=PASS`.
 
 Para testar outra instalação ou outro projeto, passe a pasta da instalação
 e o caminho do arquivo `project.occam.json` como argumentos.
