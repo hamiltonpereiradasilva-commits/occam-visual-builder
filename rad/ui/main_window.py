@@ -28,7 +28,11 @@ RAD = Path(__file__).resolve().parents[1]
 ICONS = RAD / "resources/icons"
 
 def icon(name):
-    return QIcon(str(ICONS / (name + ".svg")))
+    filename = name + ".svg"
+    path = ICONS / filename
+    if not path.is_file():
+        path = ICONS / "ovcl" / filename
+    return QIcon(str(path)) if path.is_file() else QIcon()
 
 STANDARD = [
     "Select", "Form", "Button", "Label",

@@ -48,7 +48,9 @@ concluiu OC, ILIST, ILINK, OCCONF e ICOLLECT. O Run exibiu
 Para validar Stop num processo real, execute
 `./tools/validate_occam_macos.command --stop-only`. O teste solicita
 o cancelamento após o início de OC e verifica o encerramento do processo
-e o resultado `CANCELLED`. O marcador esperado é `OVCL_OCCAM_NATIVE_STOP=PASS`.
+e o resultado `CANCELLED`. Em 1 de dezembro de 2026, o teste do commit
+`12a5fcf` confirmou o cancelamento de OC no Mac com
+`OVCL_OCCAM_NATIVE_STOP=PASS`.
 
 Para testar outra instalação ou outro projeto, passe a pasta da instalação
 e o caminho do arquivo `project.occam.json` como argumentos.
