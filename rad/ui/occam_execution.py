@@ -295,7 +295,7 @@ class OccamExecution(QObject):
         try:
             manifest, nodes = virtual_topology_inputs(self.window.canvas.snapshot()["components"])
             images = []
-            root_bootstrap = False
+            root_mode = None
             for index, node in enumerate(nodes):
                 properties = node["properties"]
                 source = properties["BootSource"].strip()
@@ -307,12 +307,10 @@ class OccamExecution(QObject):
                         raise ValueError("Salve o formulário ou use caminhos absolutos em BootSource.")
                     path = self.window.form_path.parent / path
                 suffix = path.suffix.lower()
-                if suffix == ".btl":
-                    raise ValueError(f"{properties['NodeID']}: imagens INMOS .btl ainda requerem o IServer.")
-                if suffix == ".boot":
+                if suffix in (".boot", ".btl"):
                     if index != 0:
-                        raise ValueError("A imagem .boot deve pertencer ao nó definido em BootNode.")
-                    root_bootstrap = True
+                        raise ValueError(f"A imagem {suffix} deve pertencer ao nó definido em BootNode.")
+                    root_mode = "--hostio" if suffix == ".btl" else "--root-bootstrap"
                 if not path.is_file():
                     raise ValueError(f"{properties['NodeID']}: imagem não encontrada: {path}")
                 images.append(str(path.resolve()))
@@ -331,7 +329,8 @@ class OccamExecution(QObject):
                 raise ValueError(f"Executor inválido: {runner}")
 
             rounds, accepted = QInputDialog.getInt(
-                self.window, "Rede virtual T425", "Rodadas da VM", 2000, 1, 1000000,
+                self.window, "Rede virtual T425", "Limite de rodadas da VM",
+                100000 if root_mode == "--hostio" else 2000, 1, 1000000,
             )
             if not accepted:
                 return
@@ -368,8 +367,8 @@ class OccamExecution(QObject):
         self.window.output_dock.show()
         self.window.console.appendPlainText(f"Rede virtual T425: {len(nodes)} nó(s), {rounds} rodadas.")
         arguments = ["--debug"] if debug else []
-        if root_bootstrap:
-            arguments.append("--root-bootstrap")
+        if root_mode:
+            arguments.append(root_mode)
         process.start(str(runner), [*arguments, str(topology), str(rounds), *images])
 
     def finish_virtual(self, process, report, code, exit_status):

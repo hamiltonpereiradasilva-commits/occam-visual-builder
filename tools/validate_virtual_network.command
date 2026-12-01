@@ -158,6 +158,16 @@ grep -qx 'Hello from virtual HOSTIO!' "$report/hostio.log"
 grep -qx 'OVCL_HOSTIO=PASS exit=0' "$report/hostio.log"
 printf 'OVCL_VM_HOSTIO_PROTOCOL=PASS\n'
 
+# Exercise the Run action with the protocol fixture and reserve the
+# real Hello marker for the actual INMOS toolchain image.
+cp "$report/hostio.boot" "$report/hostio-fixture.btl"
+QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
+    "$root/tests/r7d/test_virtual_btl.py" "$report/ovcl-t425-vm" \
+    "$report/hostio-fixture.btl" "$report/gui-hostio" 'Hello from virtual HOSTIO!' \
+    | tee "$report/hostio-rad-ovcl.log"
+grep -qx 'OVCL_VIRTUAL_BTL_RUN=PASS' "$report/hostio-rad-ovcl.log"
+
+
 if [[ -n "${OCCAM_HOSTIO_BTL:-}" ]]; then
     printf 'OVCL-T425-VM 1\nnodes 1\n' >"$report/hello.t425vm"
     "$report/ovcl-t425-vm" --hostio "$report/hello.t425vm" 1000000 \
@@ -165,4 +175,10 @@ if [[ -n "${OCCAM_HOSTIO_BTL:-}" ]]; then
     grep -Fq 'Hello world...' "$report/hello-btl.log"
     grep -qx 'OVCL_HOSTIO=PASS exit=0' "$report/hello-btl.log"
     printf 'OVCL_VM_HELLO_BTL=PASS\n'
+    QT_QPA_PLATFORM=offscreen PYTHONPATH="$root" "$python" \
+        "$root/tests/r7d/test_virtual_btl.py" "$report/ovcl-t425-vm" \
+        "$OCCAM_HOSTIO_BTL" "$report/gui-hello" 'Hello world...' \
+        | tee "$report/hello-rad-ovcl.log"
+    grep -qx 'OVCL_VIRTUAL_BTL_RUN=PASS' "$report/hello-rad-ovcl.log"
+    printf 'OVCL_GUI_HELLO_BTL=PASS\n'
 fi

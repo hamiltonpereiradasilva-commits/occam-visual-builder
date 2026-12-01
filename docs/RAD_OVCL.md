@@ -135,7 +135,12 @@ pendentes no link.
 
 ### HOSTIO da rede virtual
 
-O executor oferece um modo experimental `--hostio`. Após o fluxo
+Para executar uma imagem INMOS pela RAD/OVCL, indique o arquivo
+`.btl` em `BootSource` do nó definido por `BootNode` e acione **Run**
+no alvo virtual. Os demais nós usam imagens de RAM. A saída HOSTIO
+aparece em **Build / Output** e no relatório de execução.
+
+O executor oferece o modo `--hostio`. Após o fluxo
 de boot, o Link0 atende um subconjunto do protocolo do IServer
 para saída no console, flush, linha de comando vazia e encerramento.
 O teste `OVCL_VM_HOSTIO_PROTOCOL=PASS` roda instruções T425 com
@@ -144,7 +149,10 @@ toolchain INMOS usa `OCCAM_HOSTIO_BTL` com o caminho da imagem
 `hello-new.btl` e emite `OVCL_VM_HELLO_BTL=PASS` quando o Hello
 escreve no console e encerra pelo protocolo.
 
-A validação da imagem real e os demais serviços do IServer continuam
+No Mac, o commit `3b760f8` executou o Hello real pela linha de
+comando com `OVCL_VM_HELLO_BTL=PASS`. A etapa adicional
+`OVCL_GUI_HELLO_BTL=PASS` verifica a mesma imagem pelo botão Run.
+Os demais serviços do IServer e o boot distribuído continuam
 pendentes.
 
 ### Transporte entre nós
