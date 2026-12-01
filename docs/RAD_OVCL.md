@@ -102,13 +102,24 @@ nós com a conexão `link 0 1 1 2`.
 usando a base de fontes local do T425-SIM e testa dois cores. Cada core
 carrega uma imagem de instruções em RAM e executa pelo agendador nativo.
 O teste confirma que a primeira instrução de cada imagem deixa um
-valor distinto em Areg. O relatório inclui IPtr, Wdesc, Areg, Breg e Creg.
+valor distinto em Areg. O commit `b98aa10` passou no Mac com
+`OVCL_VM_TWO_CORES=PASS`. O relatório inclui IPtr, Wdesc, Areg, Breg e Creg.
 
 O executor recebe uma topologia `.t425vm`, um número de rodadas e uma
 imagem binária de RAM por nó, em ordem de ID. As imagens de RAM
 são programas de instruções para o teste de cores. O boot distribuído
 de imagens INMOS e a integração do executor ao Run da RAD/OVCL
 continuam pendentes.
+
+### Transporte entre nós
+
+O mesmo script testa o tráfego nativo nas duas direções em
+`Node0:Link1 ↔ Node1:Link2`. Ele verifica a porta de destino, a
+retirada de cada byte uma única vez e a recusa de um novo byte
+enquanto o anterior aguarda leitura. O marcador é
+`OVCL_VM_TRANSPORT=PASS`. O teste aciona a PHY diretamente.
+A troca de dados por instruções OCCAM `IN` e `OUT` requer serviço
+de canais por core e continua pendente.
 
 ## Pendências
 

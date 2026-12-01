@@ -21,3 +21,10 @@ grep -q '^node=0 .*Areg=0x00000001 .*instructions=1 cpu_error=0$' "$report/execu
 grep -q '^node=1 .*Areg=0x00000002 .*instructions=1 cpu_error=0$' "$report/execucao.log"
 grep -qx 'OVCL_T425_VM=PASS rounds=2' "$report/execucao.log"
 printf 'OVCL_VM_TWO_CORES=PASS\n'
+"$python" "$root/runtime/t425-vm/build_vm.py" "$baseline" "$report/test-vm-topology" \
+    --test-topology >"$report/build-transporte.log" 2>&1 || {
+    cat "$report/build-transporte.log" >&2
+    exit 1
+}
+"$report/test-vm-topology" "$report/rede.t425vm" | tee "$report/transporte.log"
+grep -qx 'OVCL_VM_TRANSPORT=PASS' "$report/transporte.log"

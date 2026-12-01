@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <string.h>
 #include "ovcl_topology.h"
+#include "t425_vm_transport.h"
 
 int main(int argc, char **argv)
 {
@@ -12,12 +13,30 @@ int main(int argc, char **argv)
     const t425_vm_endpoint_t port = {0, 1};
     FILE *file = fopen(argv[1], "r");
     assert(file);
+    t425_core_reset(&a);
+    t425_core_reset(&b);
     assert(ovcl_load_topology(file, cores, 2, &vm, &host));
     assert(host.node == 0 && host.link == 0);
     assert(t425_vm_find_node(&vm, 0)->core == &a);
     assert(t425_vm_find_node(&vm, 1)->core == &b);
     assert(t425_vm_get_peer(&vm, port, &peer));
     assert(peer.node == 1 && peer.link == 2);
+    t425_vm_transport_t transport = {0};
+    uint32_t received;
+    assert(t425_vm_transport_init(&transport, &vm));
+    assert(t425_core_phy_tx(a.phy, 0, 0x5a) != 0);
+    assert(t425_core_phy_tx(a.phy, 1, 0x5a) == 0);
+    assert(t425_core_phy_tx(a.phy, 1, 0x00) != 0);
+    assert(!t425_core_phy_rx_available(b.phy, 1));
+    assert(t425_core_phy_rx_available(b.phy, 2));
+    assert(t425_core_phy_rx(b.phy, 2, &received) == 0 && received == 0x5a);
+    assert(!t425_core_phy_rx_available(b.phy, 2));
+    assert(t425_core_phy_tx(b.phy, 2, 0xa5) == 0);
+    assert(t425_core_phy_rx(a.phy, 1, &received) == 0 && received == 0xa5);
+    assert(!t425_core_phy_rx_available(a.phy, 1));
+    assert(t425_core_phy_tx(a.phy, 1, 0x00) == 0);
+    assert(t425_core_phy_rx(b.phy, 2, &received) == 0 && received == 0x00);
+    t425_vm_transport_destroy(&transport);
     t425_vm_destroy(&vm);
     fclose(file);
 
@@ -37,5 +56,6 @@ int main(int argc, char **argv)
         fclose(file);
     }
     puts("T425_VM_CONNECTIONS=PASS");
+    puts("OVCL_VM_TRANSPORT=PASS");
     return 0;
 }

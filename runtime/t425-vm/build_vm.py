@@ -13,6 +13,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="T425-SIM baseline directory")
     parser.add_argument("output", type=Path, help="destination for the runner binary")
+    parser.add_argument("--test-topology", action="store_true", help="build the native topology and transport test")
     args = parser.parse_args()
     baseline = args.baseline.resolve()
     units = json.loads((baseline / "tools/t425_sim/units.json").read_text())
@@ -33,13 +34,14 @@ def main():
             "include", "channel", "process", "scheduler", "timer", "microcode", "phy",
         )),
     )]
+    entry = "test_ovcl_topology.c" if args.test_topology else "run_ovcl_vm.c"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run([
         os.environ.get("CC", "cc"), "-std=c11", "-O2", "-pthread",
         "-include", "stdlib.h", "-D_DEFAULT_SOURCE", "-D_POSIX_C_SOURCE=200809L",
         *(f"-I{path}" for path in includes),
         *(str(path) for path in sources),
-        str(HERE / "ovcl_topology.c"), str(HERE / "run_ovcl_vm.c"),
+        str(HERE / "ovcl_topology.c"), str(HERE / entry),
         "-o", str(args.output),
     ], check=True)
 
