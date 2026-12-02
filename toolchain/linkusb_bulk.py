@@ -3,6 +3,7 @@
 import argparse
 import ctypes as c
 from ctypes.util import find_library
+import hashlib
 import os
 from pathlib import Path
 import signal
@@ -104,6 +105,14 @@ class BulkLink:
             mask(0)
         time.sleep(0.05)
 
+    def pin_status(self):
+        masks = (c.c_uint8 * 2)()
+        result = self.usb.libusb_control_transfer(self.device, 0xC0, 0xB2, 0, 0, masks, len(masks), 2000)
+        self.check(result, "Leitura B2")
+        if result != len(masks):
+            raise OSError(f"Leitura B2 incompleta: {result}/{len(masks)} bytes.")
+        return masks[self.port]
+
     def write(self, data):
         for offset in range(0, len(data), 64):
             chunk = data[offset:offset + 64]
@@ -199,11 +208,24 @@ def main():
         with BulkLink(args.port, Path(report) if report else None) as link:
             link.publish("CONNECTED")
             print(f"LINKUSB_BULK_CONNECTED Link{args.port}", flush=True)
-            link.reset()
-            link.write(image)
-            link.publish("CONNECTED")
-            print(f"LINKUSB_BULK_BOOT bytes={len(image)}", flush=True)
-            code = serve_console(link)
+            print(f"LINKUSB_BULK_IMAGE bytes={len(image)} sha256={hashlib.sha256(image).hexdigest()}", flush=True)
+            phase = "RESET"
+            try:
+                link.reset()
+                phase = "BOOT"
+                link.write(image)
+                link.publish("CONNECTED")
+                print(f"LINKUSB_BULK_BOOT bytes={len(image)}", flush=True)
+                phase = "HOSTIO"
+                code = serve_console(link)
+            except (OSError, ValueError):
+                try:
+                    pins = f"0x{link.pin_status():02x}"
+                except OSError as probe_error:
+                    pins = f"indisponível ({probe_error})"
+                print(f"LINKUSB_BULK_DIAGNOSTIC phase={phase} tx={link.sent} rx={link.received} pins={pins}",
+                      file=sys.stderr, flush=True)
+                raise
     except (OSError, ValueError, KeyboardInterrupt) as error:
         print(f"LINKUSB_BULK=FAIL — {error}", file=sys.stderr)
         return 1
