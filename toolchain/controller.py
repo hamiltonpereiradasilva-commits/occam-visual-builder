@@ -18,6 +18,21 @@ class State(str, Enum):
 class ProjectBusy(RuntimeError): pass
 class StaleImage(RuntimeError): pass
 
+def read_linkusb_telemetry(path):
+    try:
+        reading = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(reading, dict):
+        return None
+    sent, received = (reading.get(key) for key in ('bytes_sent', 'bytes_received'))
+    status = reading.get('status', 'UNBOUND')
+    if status not in ('CONNECTED', 'UNBOUND'):
+        return None
+    if not all(type(value) is int and value >= 0 for value in (sent, received)):
+        return None
+    return {'bytes_sent': sent, 'bytes_received': received, 'status': status, 'report': str(path)}
+
 class Controller:
     def __init__(self, project):
         self.project = project
@@ -225,6 +240,7 @@ class Controller:
                     'DYLD_INSERT_LIBRARIES', 'OCARG', 'ILINKARG', 'OCCONFARG',
                     'ICOLLECTARG', 'ILISTARG', 'ISEARCH']:
             env.pop(key, None)
+        usb_report = None
         if physical:
             usb_report = directory / 'logs' / 'linkusb.json'
             env['T425_VM09_BACKEND'] = 'USB_VENDOR'
@@ -259,7 +275,13 @@ class Controller:
                    for stream, name in [(process.stdout, 'stdout'), (process.stderr, 'stderr')]]
         for reader in readers: reader.start()
         cancelled = timed_out = False
+        last_usb = None
         while process.poll() is None:
+            if usb_report is not None:
+                reading = read_linkusb_telemetry(usb_report)
+                if reading is not None and reading != last_usb:
+                    self.emit('linkusb', directory=str(directory), telemetry=reading)
+                    last_usb = reading
             cancelled = self.cancel_event.is_set()
             timed_out = time.monotonic() - start > timeout
             if cancelled or timed_out:
@@ -279,17 +301,11 @@ class Controller:
         success = (code == 0 and not cancelled and not timed_out
                    and statistics.get('cpu_error') == 0 and statistics.get('iserver_status') == 0
                    and '(exit with 0)' in stdout)
-        if physical:
-            try:
-                reading = json.loads(usb_report.read_text(encoding='utf-8'))
-                transferred = [reading[key] for key in ('bytes_sent', 'bytes_received')]
-                if not all(type(value) is int and value > 0 for value in transferred):
-                    raise ValueError('Contadores LinkUSB vazios.')
-                result['linkusb'] = {
-                    'bytes_sent': transferred[0], 'bytes_received': transferred[1],
-                    'report': str(usb_report),
-                }
-            except (OSError, ValueError, TypeError, KeyError):
+        if usb_report is not None:
+            reading = read_linkusb_telemetry(usb_report)
+            if reading is not None:
+                result['linkusb'] = reading
+            if reading is None or not (reading['bytes_sent'] and reading['bytes_received']):
                 success = False
                 self.emit('diagnostic', message='A execução não confirmou tráfego físico via LinkUSB.')
         artifacts = []

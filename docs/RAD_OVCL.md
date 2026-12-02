@@ -75,7 +75,20 @@ Para projetos OCCAM já configurados, o seletor da barra de ferramentas
 oferece **Virtual — T425-SIM** e **Físico — LinkUSB**. Build continua
 usando a toolchain emulada nos dois modos. Run físico pede o backend
 `USB_VENDOR` e só registra sucesso quando o adapter informa tráfego
-bidirecional. A execução física ainda precisa ser homologada com hardware.
+bidirecional.
+
+No alvo físico, adicione um **LinkMonitor** com `NodeID` vazio e
+`LinkIndex=0` para acompanhar a conexão de boot do host. O monitor
+mostra os bytes enviados e recebidos durante o Run e conserva os
+totais ao final. O backend fornece um único fluxo de telemetria para
+essa conexão. O campo ACK e os monitores associados a outros nós ou
+portas ficam sem valores.
+
+Com o adaptador conectado ao transputer de destino, rode
+`./tools/validate_occam_macos.command --physical` em um clone Git.
+O script compila e executa o Hello pela RAD/OVCL, compara os contadores
+do monitor com `linkusb.json` e salva os relatórios em `~/Downloads`.
+O teste com hardware passa quando aparece `OVCL_LINKUSB_PHYSICAL=PASS`.
 
 O runtime atual executa um core T425 na via virtual. A inicialização
 de vários cores a partir de um formulário e a execução de modelos T800
@@ -277,5 +290,5 @@ a transmissão do Link1 do nó raiz para o Link2 do segundo nó.
 
 ## Pendências
 
-- Adicionar telemetria por porta para hardware físico.
+- Estender a telemetria física às demais portas quando o backend expuser contadores por porta.
 - Homologar a conexão física e os eventos do LinkUSB de ponta a ponta.

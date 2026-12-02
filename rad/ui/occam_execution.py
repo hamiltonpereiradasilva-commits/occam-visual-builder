@@ -27,11 +27,14 @@ class OccamExecution(QObject):
         self.debug_snapshot = []
         self.virtual_runner = os.environ.get("OCCAM_VM_RUNNER", "")
         self.run_statistics = None
+        self.linkusb_telemetry = None
+        self.linkusb_final = False
         self.virtual_registers = {}
         self.virtual_links = {}
         self.virtual_boot_node = ""
         window.target_selector.setItemText(0, "Virtual — T425-SIM")
         window.target_selector.addItem("Físico — LinkUSB")
+        window.target_selector.currentIndexChanged.connect(self.refresh_telemetry)
         window.canvas.added.connect(self.refresh_monitor)
         window.canvas.history_changed.connect(self.refresh_telemetry)
 
@@ -466,7 +469,21 @@ class OccamExecution(QObject):
         if item.kind == "LinkMonitor":
             node = item.properties.get("NodeID")
             port = item.properties.get("LinkIndex", 0)
-            if self.virtual_registers:
+            if self.window.target_selector.currentIndex() == 1:
+                usb = self.linkusb_telemetry if not node and port == 0 else None
+                if usb and (usb["status"] == "CONNECTED" or usb["bytes_sent"] or usb["bytes_received"]):
+                    if self.linkusb_final:
+                        scope = "LinkUSB · Totais da execução"
+                    elif usb["status"] == "CONNECTED":
+                        scope = "LinkUSB · Conectado"
+                    else:
+                        scope = "LinkUSB · Desconectado"
+                    item.control.set_run_statistics(
+                        {"tx": usb["bytes_sent"], "rx": usb["bytes_received"]}, scope,
+                    )
+                else:
+                    item.control.set_run_statistics(None)
+            elif self.virtual_registers:
                 node = node or self.virtual_boot_node
                 item.control.set_run_statistics(self.virtual_links.get((node, port)), f"{node} · Link{port}")
             else:
@@ -479,8 +496,9 @@ class OccamExecution(QObject):
 
     def update_monitors(self, statistics):
         self.run_statistics = statistics
-        for item in self.window.canvas.items:
-            self.refresh_monitor(item)
+        self.linkusb_telemetry = None
+        self.linkusb_final = False
+        self.refresh_telemetry()
 
     def poll(self):
         if self.controller is None:
@@ -499,9 +517,15 @@ class OccamExecution(QObject):
                 console.appendPlainText(f"[{event['stage']}]")
             elif kind == "diagnostic":
                 console.appendPlainText(event["message"])
+            elif kind == "linkusb":
+                if event["directory"] == str(self.controller.active_directory):
+                    self.linkusb_telemetry = event["telemetry"]
+                    self.linkusb_final = False
+                    self.refresh_telemetry()
             elif kind == "done":
                 result = event["result"]
                 stages = result.get("stages", ())
+                usb = stages[-1].get("linkusb") if stages else None
                 if (
                     result["operation"] == "run"
                     and result["status"] == "SUCCESS"
@@ -510,9 +534,13 @@ class OccamExecution(QObject):
                     and self.controller.last_result is result
                 ):
                     self.update_monitors(stages[-1].get("statistics") if stages else None)
+                elif (result.get("physical") and self.controller.last_result is result
+                      and result.get("directory") == str(self.controller.active_directory)):
+                    self.linkusb_telemetry = usb
+                    self.linkusb_final = True
+                    self.refresh_telemetry()
                 status = f"{result['operation']}: {result['status']}"
                 console.appendPlainText(status)
-                usb = stages[-1].get("linkusb") if stages else None
                 if usb is not None:
                     console.appendPlainText(
                         f"LinkUSB: {usb['bytes_sent']} bytes enviados, "

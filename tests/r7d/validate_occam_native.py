@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from project.model import Project, RUNTIME, RUNTIME_SHA256, sha
 from rad.ui.ovcl_window import OVCLWindow
+from toolchain.controller import read_linkusb_telemetry
 
 
 def print_log_tail(path, label):
@@ -175,6 +176,19 @@ def validate_distributed_run(app, execution, report_dir, errors):
     print("OVCL_INMOS_DISTRIBUTED=PASS", flush=True)
 
 
+def validate_physical_monitor(monitor, result):
+    usb = result["stages"][0].get("linkusb")
+    if not result.get("physical") or not usb:
+        raise RuntimeError("O Run físico não registrou telemetria do LinkUSB.")
+    report = Path(usb["report"])
+    if usb != read_linkusb_telemetry(report):
+        raise RuntimeError(f"O resultado do controlador diverge do relatório LinkUSB {report}.")
+    expected = {"TXCount": usb["bytes_sent"], "RXCount": usb["bytes_received"], "ACKCount": None}
+    if monitor.telemetry() != expected or monitor.backend_status != "LinkUSB · Totais da execução":
+        raise RuntimeError(f"LinkMonitor diverge dos contadores físicos. Veja {report}")
+    print(f"OVCL_LINKUSB_PHYSICAL_MONITOR=PASS (TX={usb['bytes_sent']}, RX={usb['bytes_received']})")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
@@ -184,10 +198,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--stop-only", action="store_true")
     mode.add_argument("--distributed-runner", type=Path)
+    mode.add_argument("--physical", action="store_true")
     args = parser.parse_args()
     marker = "OVCL_OCCAM_NATIVE_STOP" if args.stop_only else "OVCL_OCCAM_NATIVE"
     if args.distributed_runner:
         marker = "OVCL_INMOS_DISTRIBUTED"
+    if args.physical:
+        marker = "OVCL_LINKUSB_PHYSICAL"
 
     try:
         project = Project.open(args.project)
@@ -245,6 +262,8 @@ def main():
                 print(f"Relatórios em {args.report_dir}")
                 return 0
             monitor = window.canvas.add_component("LinkMonitor", 24, 24).control
+            if args.physical:
+                window.target_selector.setCurrentIndex(1)
             print("Executando pelo botão Run da RAD/OVCL…", flush=True)
             result = wait_for_operation(
                 app, execution, execution.toolbar_actions["Run"], ("RUN",), 150, report, errors,
@@ -253,9 +272,12 @@ def main():
             if args.expect_stdout is not None:
                 if args.expect_stdout not in stdout.read_text(errors="replace"):
                     raise RuntimeError(f"Saída esperada ausente. Veja {stdout}")
-            stderr = Path(result["stages"][0]["logs"]["stderr"]["path"])
-            validate_link_monitor(monitor, stderr)
-            print("OVCL_OCCAM_NATIVE=PASS")
+            if args.physical:
+                validate_physical_monitor(monitor, result)
+            else:
+                stderr = Path(result["stages"][0]["logs"]["stderr"]["path"])
+                validate_link_monitor(monitor, stderr)
+            print(f"{marker}=PASS")
             print(f"Relatórios em {args.report_dir}")
         finally:
             window.close()

@@ -72,12 +72,37 @@ def main():
     window.target_selector.setCurrentIndex(1)
     execution.run_action.trigger()
     controller.run.assert_called_with(physical=True)
+    active_dir = controller.active_directory = Path("/physical-run")
+    other_port = window.canvas.add_component("LinkMonitor", 30, 80)
+    other_port.update_properties({"LinkIndex": 1})
+    node_monitor = window.canvas.add_component("LinkMonitor", 30, 120)
+    node_monitor.update_properties({"NodeID": "Node0"})
+    usb = {"status": "CONNECTED", "bytes_sent": 12, "bytes_received": 0}
+    controller.events.put({"kind": "linkusb", "directory": "/previous-run", "telemetry": usb})
+    execution.poll()
+    assert monitor.backend_status == "UNBOUND"
+    controller.events.put({"kind": "linkusb", "directory": str(active_dir), "telemetry": usb})
+    execution.poll()
+    assert monitor.telemetry() == {"TXCount": 12, "RXCount": 0, "ACKCount": None}
+    assert monitor.backend_status == "LinkUSB · Conectado"
+    assert other_port.control.backend_status == node_monitor.control.backend_status == "UNBOUND"
+    usb = {"status": "UNBOUND", "bytes_sent": 30, "bytes_received": 24}
+    controller.last_result = {
+        "operation": "run", "status": "SUCCESS", "physical": True,
+        "directory": str(active_dir), "stages": [{"linkusb": usb}],
+    }
+    controller.events.put({"kind": "done", "result": controller.last_result})
+    execution.poll()
+    assert monitor.telemetry() == {"TXCount": 30, "RXCount": 24, "ACKCount": None}
+    assert monitor.backend_status == "LinkUSB · Totais da execução"
+    assert monitor.table.item(2, 1).text() == "—"
     window.canvas.add_component("T425", 20, 30)
     execution.run_action.trigger()
     execution.report_error.assert_called_once()
     assert "topologia Transputer" in execution.report_error.call_args.args[0]
     assert controller.run.call_count == 3
     window.target_selector.setCurrentIndex(0)
+    assert monitor.backend_status == "UNBOUND"
     node = next(item for item in window.canvas.items if item.kind == "T425")
     node.update_properties({"BootMode": "PROJECT"})
     network = window.canvas.add_component("TransputerNetwork", 180, 24)
