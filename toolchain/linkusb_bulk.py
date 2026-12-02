@@ -119,6 +119,24 @@ class BulkLink:
             raise OSError(f"Leitura B2 incompleta: {result}/{len(masks)} bytes.")
         return masks[self.port]
 
+    def b4_status(self):
+        data = (c.c_uint8 * 56)()
+        result = self.usb.libusb_control_transfer(self.device, 0xC0, 0xB4, 0, self.port, data, len(data), 1000)
+        self.check(result, "Leitura B4")
+        if result != len(data) or bytes(data[:6]) != b"F271\x01" + bytes([self.port]):
+            raise ValueError("Resposta B4 incompatível com o formato F271.")
+        flags = data[6]
+        usb_out, _, phy_tx, ack_rx = struct.unpack_from("<4I", data, 8)
+        tx_queue, rx_queue = struct.unpack_from("<2H", data, 40)
+        return {
+            "tx_waiting_ack": int(bool(flags & 2)),
+            "usb_out": usb_out,
+            "phy_tx": phy_tx,
+            "ack_rx": ack_rx,
+            "tx_queue": tx_queue,
+            "rx_queue": rx_queue,
+        }
+
     def write(self, data):
         for offset in range(0, len(data), 64):
             chunk = data[offset:offset + 64]
@@ -200,14 +218,32 @@ def interrupt(_signum, _frame):
     raise InterruptedError("Run LinkUSB Bulk interrompido.")
 
 
+def report_b4(link):
+    try:
+        status = link.b4_status()
+    except (OSError, ValueError) as error:
+        print(f"LINKUSB_BULK_B4=UNAVAILABLE — {error}", file=sys.stderr, flush=True)
+        return
+    values = " ".join(f"{key}={value}" for key, value in status.items())
+    print(f"LINKUSB_BULK_B4=PASS Link{link.port} {values}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("image", type=Path)
+    parser.add_argument("image", type=Path, nargs="?")
+    parser.add_argument("--inspect", action="store_true", help="ler B2/B4 sem enviar dados de boot")
     parser.add_argument("--port", type=int, choices=range(len(ENDPOINTS)), default=0)
     report = os.environ.get("T425_LINKUSB_TELEMETRY_FILE")
     args = parser.parse_args()
+    if args.inspect == (args.image is not None):
+        parser.error("Use --inspect ou informe uma imagem de boot.")
     signal.signal(signal.SIGTERM, interrupt)
     try:
+        if args.inspect:
+            with BulkLink(args.port, None) as link:
+                print(f"LINKUSB_BULK_PINS Link{args.port}=0x{link.pin_status():02x}", flush=True)
+                report_b4(link)
+            return 0
         image = args.image.read_bytes()
         if not image or image[0] < 2 or len(image) <= image[0]:
             raise ValueError("Imagem de boot INMOS ausente ou truncada.")
@@ -231,6 +267,7 @@ def main():
                     pins = f"indisponível ({probe_error})"
                 print(f"LINKUSB_BULK_DIAGNOSTIC phase={phase} tx={link.sent} rx={link.received} pins={pins}",
                       file=sys.stderr, flush=True)
+                report_b4(link)
                 raise
     except (OSError, ValueError, KeyboardInterrupt) as error:
         print(f"LINKUSB_BULK=FAIL — {error}", file=sys.stderr)
