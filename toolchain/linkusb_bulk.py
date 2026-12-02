@@ -101,9 +101,15 @@ class BulkLink:
         try:
             mask(1)
             time.sleep(0.05)
+            asserted = self.pin_status()
         finally:
             mask(0)
         time.sleep(0.05)
+        released = self.pin_status()
+        print(f"LINKUSB_BULK_RESET Link{self.port} asserted=0x{asserted:02x} released=0x{released:02x}",
+              flush=True)
+        if not asserted & 0x01 or released & 0x01:
+            raise OSError(f"O LinkUSB não confirmou o pulso de RESET no Link{self.port}.")
 
     def pin_status(self):
         masks = (c.c_uint8 * 2)()
