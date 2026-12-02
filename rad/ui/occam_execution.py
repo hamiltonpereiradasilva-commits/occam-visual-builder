@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QToolBar
 from project.model import Project
 from rad.components.topology import TOPOLOGY_SCHEMA, virtual_topology_inputs
 from toolchain.controller import Controller, ProjectBusy, StaleImage, State
+from toolchain.linkusb_bulk import USB_BULK
 
 
 class OccamExecution(QObject):
@@ -34,6 +35,7 @@ class OccamExecution(QObject):
         self.virtual_boot_node = ""
         window.target_selector.setItemText(0, "Virtual — T425-SIM")
         window.target_selector.addItem("Físico — LinkUSB")
+        window.target_selector.addItem("Físico — LinkUSB Bulk")
         window.target_selector.currentIndexChanged.connect(self.refresh_telemetry)
         window.canvas.added.connect(self.refresh_monitor)
         window.canvas.history_changed.connect(self.refresh_telemetry)
@@ -152,6 +154,8 @@ class OccamExecution(QObject):
         try:
             if operation == "run" and self.window.target_selector.currentIndex() == 1:
                 self.controller.run(physical=True)
+            elif operation == "run" and self.window.target_selector.currentIndex() == 2:
+                self.controller.run(physical=USB_BULK)
             else:
                 getattr(self.controller, operation)()
         except (ProjectBusy, StaleImage, OSError, ValueError) as error:
@@ -469,8 +473,11 @@ class OccamExecution(QObject):
         if item.kind == "LinkMonitor":
             node = item.properties.get("NodeID")
             port = item.properties.get("LinkIndex", 0)
-            if self.window.target_selector.currentIndex() == 1:
-                usb = self.linkusb_telemetry if not node and port == 0 else None
+            if self.window.target_selector.currentIndex() in (1, 2):
+                usb = self.linkusb_telemetry
+                if usb and (node or port != usb.get("port", 0)
+                            or ("port" in usb) != (self.window.target_selector.currentIndex() == 2)):
+                    usb = None
                 if usb and (usb["status"] == "CONNECTED" or usb["bytes_sent"] or usb["bytes_received"]):
                     if self.linkusb_final:
                         scope = "LinkUSB · Totais da execução"

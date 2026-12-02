@@ -199,11 +199,12 @@ def main():
     mode.add_argument("--stop-only", action="store_true")
     mode.add_argument("--distributed-runner", type=Path)
     mode.add_argument("--physical", action="store_true")
+    mode.add_argument("--physical-bulk", action="store_true")
     args = parser.parse_args()
     marker = "OVCL_OCCAM_NATIVE_STOP" if args.stop_only else "OVCL_OCCAM_NATIVE"
     if args.distributed_runner:
         marker = "OVCL_INMOS_DISTRIBUTED"
-    if args.physical:
+    if args.physical or args.physical_bulk:
         marker = "OVCL_LINKUSB_PHYSICAL"
 
     try:
@@ -262,7 +263,9 @@ def main():
                 print(f"Relatórios em {args.report_dir}")
                 return 0
             monitor = window.canvas.add_component("LinkMonitor", 24, 24).control
-            if args.physical:
+            if args.physical_bulk:
+                window.target_selector.setCurrentIndex(2)
+            elif args.physical:
                 window.target_selector.setCurrentIndex(1)
             print("Executando pelo botão Run da RAD/OVCL…", flush=True)
             result = wait_for_operation(
@@ -272,7 +275,7 @@ def main():
             if args.expect_stdout is not None:
                 if args.expect_stdout not in stdout.read_text(errors="replace"):
                     raise RuntimeError(f"Saída esperada ausente. Veja {stdout}")
-            if args.physical:
+            if args.physical or args.physical_bulk:
                 validate_physical_monitor(monitor, result)
             else:
                 stderr = Path(result["stages"][0]["logs"]["stderr"]["path"])

@@ -90,6 +90,13 @@ O script compila e executa o Hello pela RAD/OVCL, compara os contadores
 do monitor com `linkusb.json` e salva os relatórios em `~/Downloads`.
 O teste com hardware passa quando aparece `OVCL_LINKUSB_PHYSICAL=PASS`.
 
+Para a placa **LINKUSB Bulk** (`1209:4250`), selecione
+**Físico — LinkUSB Bulk** ou rode o validador com `--physical-bulk`.
+Esse caminho usa o Link0 para o boot e atende as operações HOSTIO
+de console e encerramento necessárias ao Hello. O LinkMonitor conta
+bytes na interface USB. A confirmação física de cada byte pelo
+transputer depende dos sinais ACK, que o firmware não expõe ao host.
+
 O runtime atual executa um core T425 na via virtual. A inicialização
 de vários cores a partir de um formulário e a execução de modelos T800
 e T805 dependem dos respectivos backends.

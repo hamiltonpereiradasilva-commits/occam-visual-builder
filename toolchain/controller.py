@@ -2,8 +2,9 @@
 from enum import Enum
 from pathlib import Path
 from queue import Queue
-import codecs, datetime, fcntl, json, os, re, subprocess, threading, time, uuid, traceback
-from project.model import RUNTIME, RUNTIME_SHA256, atomic_json, sha
+import codecs, datetime, fcntl, json, os, re, subprocess, sys, threading, time, uuid, traceback
+from project.model import ROOT, RUNTIME, RUNTIME_SHA256, atomic_json, sha
+from toolchain.linkusb_bulk import USB_BULK
 
 class State(str, Enum):
     IDLE = 'IDLE'
@@ -31,7 +32,11 @@ def read_linkusb_telemetry(path):
         return None
     if not all(type(value) is int and value >= 0 for value in (sent, received)):
         return None
-    return {'bytes_sent': sent, 'bytes_received': received, 'status': status, 'report': str(path)}
+    report = {'bytes_sent': sent, 'bytes_received': received, 'status': status, 'report': str(path)}
+    port = reading.get('port')
+    if type(port) is int and port in (0, 1):
+        report['port'] = port
+    return report
 
 class Controller:
     def __init__(self, project):
@@ -144,7 +149,7 @@ class Controller:
         run_dir = None
         outcome = {'operation': operation, 'stages': [], 'status': 'FAILED'}
         if operation == 'run':
-            outcome['physical'] = physical
+            outcome['physical'] = bool(physical)
         try:
             lock = self._lock()
             fingerprint, identity = self.project.identity()
@@ -243,8 +248,11 @@ class Controller:
         usb_report = None
         if physical:
             usb_report = directory / 'logs' / 'linkusb.json'
-            env['T425_VM09_BACKEND'] = 'USB_VENDOR'
+            env['T425_VM09_BACKEND'] = USB_BULK if physical == USB_BULK else 'USB_VENDOR'
             env['T425_LINKUSB_TELEMETRY_FILE'] = str(usb_report)
+            if physical == USB_BULK:
+                env['PYTHONPATH'] = str(ROOT)
+                command = [sys.executable, '-m', 'toolchain.linkusb_bulk', *arguments]
         self.current_stage = stage
         self.emit('stage', stage=stage, command=command)
         start = time.monotonic()
@@ -298,9 +306,9 @@ class Controller:
         stderr = paths['stderr'].read_text(errors='replace')
         finals = re.findall(r'T425SIM_FINAL\s+([^\n]+)', stderr)
         statistics = {k: int(v) for k, v in re.findall(r'(\w+)=(-?[0-9]+)', finals[-1])} if finals else {}
-        success = (code == 0 and not cancelled and not timed_out
-                   and statistics.get('cpu_error') == 0 and statistics.get('iserver_status') == 0
-                   and '(exit with 0)' in stdout)
+        success = code == 0 and not cancelled and not timed_out and '(exit with 0)' in stdout
+        if physical != USB_BULK:
+            success = success and statistics.get('cpu_error') == 0 and statistics.get('iserver_status') == 0
         if usb_report is not None:
             reading = read_linkusb_telemetry(usb_report)
             if reading is not None:

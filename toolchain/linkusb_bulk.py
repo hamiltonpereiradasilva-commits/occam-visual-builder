@@ -1,0 +1,215 @@
+"""Boot an INMOS image over the 1209:4250 LinkUSB Bulk adapter."""
+
+import argparse
+import ctypes as c
+from ctypes.util import find_library
+import os
+from pathlib import Path
+import signal
+import struct
+import sys
+import time
+
+from project.model import atomic_json
+
+
+USB_BULK = "USB_BULK"
+VID, PID = 0x1209, 0x4250
+ENDPOINTS = ((0x02, 0x86), (0x04, 0x88))
+USB_TIMEOUT_MS = 5000
+MAX_HOSTIO_BODY = 1038
+
+
+def load_libusb():
+    for path in (find_library("usb-1.0"), "/usr/local/lib/libusb-1.0.dylib",
+                 "/opt/homebrew/lib/libusb-1.0.dylib"):
+        if path:
+            try:
+                return c.CDLL(path)
+            except OSError:
+                continue
+    raise OSError("Biblioteca libusb-1.0 não encontrada.")
+
+
+class BulkLink:
+    def __init__(self, port, report):
+        self.usb = load_libusb()
+        pointer, byte, word = c.c_void_p, c.c_uint8, c.c_uint16
+        signatures = {
+            "init": ([c.POINTER(pointer)], c.c_int),
+            "exit": ([pointer], None),
+            "open_device_with_vid_pid": ([pointer, word, word], pointer),
+            "close": ([pointer], None),
+            "claim_interface": ([pointer, c.c_int], c.c_int),
+            "release_interface": ([pointer, c.c_int], c.c_int),
+            "control_transfer": ([pointer, byte, byte, word, word, c.POINTER(byte), word, c.c_uint], c.c_int),
+            "bulk_transfer": ([pointer, byte, c.POINTER(byte), c.c_int, c.POINTER(c.c_int), c.c_uint], c.c_int),
+            "error_name": ([c.c_int], c.c_char_p),
+        }
+        for name, (args, result) in signatures.items():
+            method = getattr(self.usb, f"libusb_{name}")
+            method.argtypes, method.restype = args, result
+
+        self.port = port
+        self.out_endpoint, self.in_endpoint = ENDPOINTS[port]
+        self.report = report
+        self.context = pointer()
+        self.device = None
+        self.sent = self.received = 0
+        self.pending = bytearray()
+
+    def check(self, code, operation):
+        if code < 0:
+            detail = self.usb.libusb_error_name(code).decode("ascii", errors="replace")
+            raise OSError(f"{operation} no Link{self.port}: {detail}")
+        return code
+
+    def publish(self, status):
+        if self.report:
+            atomic_json(self.report, {
+                "status": status, "bytes_sent": self.sent, "bytes_received": self.received,
+                "port": self.port,
+            })
+
+    def __enter__(self):
+        self.check(self.usb.libusb_init(c.byref(self.context)), "Inicialização USB")
+        try:
+            self.device = self.usb.libusb_open_device_with_vid_pid(self.context, VID, PID)
+            if not self.device:
+                raise OSError("Não foi possível abrir o LinkUSB Bulk 1209:4250.")
+            self.check(self.usb.libusb_claim_interface(self.device, self.port), "Abertura da interface USB")
+        except BaseException:
+            if self.device:
+                self.usb.libusb_close(self.device)
+            self.usb.libusb_exit(self.context)
+            raise
+        return self
+
+    def __exit__(self, *_):
+        self.usb.libusb_release_interface(self.device, self.port)
+        self.usb.libusb_close(self.device)
+        self.usb.libusb_exit(self.context)
+        self.publish("UNBOUND")
+
+    def reset(self):
+        def mask(value):
+            status = self.usb.libusb_control_transfer(
+                self.device, 0x40, 0xB3, value, self.port, None, 0, 2000,
+            )
+            self.check(status, "RESET")
+        try:
+            mask(1)
+            time.sleep(0.05)
+        finally:
+            mask(0)
+        time.sleep(0.05)
+
+    def write(self, data):
+        for offset in range(0, len(data), 64):
+            chunk = data[offset:offset + 64]
+            buffer = (c.c_uint8 * len(chunk)).from_buffer_copy(chunk)
+            transferred = c.c_int()
+            code = self.usb.libusb_bulk_transfer(
+                self.device, self.out_endpoint, buffer, len(chunk), c.byref(transferred), USB_TIMEOUT_MS,
+            )
+            self.sent += transferred.value
+            self.check(code, "Bulk OUT")
+            if transferred.value != len(chunk):
+                raise OSError(f"Bulk OUT parcial no Link{self.port}: {transferred.value}/{len(chunk)}.")
+
+    def read(self, size):
+        buffer = (c.c_uint8 * 64)()
+        deadline = time.monotonic() + USB_TIMEOUT_MS / 1000
+        while len(self.pending) < size:
+            remaining = int((deadline - time.monotonic()) * 1000)
+            if remaining <= 0:
+                raise TimeoutError(f"Sem resposta HOSTIO no Link{self.port}.")
+            transferred = c.c_int()
+            code = self.usb.libusb_bulk_transfer(
+                self.device, self.in_endpoint, buffer, len(buffer), c.byref(transferred), remaining,
+            )
+            self.pending.extend(buffer[:transferred.value])
+            self.received += transferred.value
+            if code == -7 and len(self.pending) >= size:  # LIBUSB_ERROR_TIMEOUT with enough data
+                break
+            self.check(code, "Bulk IN")
+        data = bytes(self.pending[:size])
+        del self.pending[:size]
+        return data
+
+
+def serve_console(link):
+    streams = {1: sys.stdout.buffer, 2: sys.stderr.buffer}
+    while True:
+        length, = struct.unpack("<H", link.read(2))
+        if not 2 <= length <= MAX_HOSTIO_BODY or length % 2:
+            raise ValueError(f"Tamanho inválido de pacote HOSTIO: {length}.")
+        body = link.read(length)
+        tag = body[0]
+        status, count, exit_code = 1, 0, None  # SP.UNIMPLEMENTED
+        if tag in (13, 15) and length >= 7:  # SP.WRITE / SP.PUTS
+            handle, size = struct.unpack_from("<IH", body, 1)
+            if size > length - 7:
+                status = 141
+            elif handle not in streams:
+                status = 135
+            else:
+                stream = streams[handle]
+                count = stream.write(body[7:7 + size])
+                if tag == 15:
+                    stream.write(b"\n")
+                stream.flush()
+                status = 0 if count == size else 129
+        elif tag in (16, 35) and length >= 5:  # SP.FLUSH / SP.EXIT
+            argument, = struct.unpack_from("<I", body, 1)
+            if tag == 35:
+                status, exit_code = 0, 0 if argument in (0, 999999999) else 1
+            elif argument in streams:
+                streams[argument].flush()
+                status = 0
+            else:
+                status = 135
+        elif tag == 40:  # SP.COMMAND
+            status = 0
+        elif tag in (13, 15, 16, 35):
+            status = 141
+
+        reply = struct.pack("<H B H x", 4, status, count) if tag in (13, 40) else struct.pack("<H B x", 2, status)
+        link.write(reply)
+        link.publish("CONNECTED")
+        if exit_code is not None:
+            return exit_code
+
+
+def interrupt(_signum, _frame):
+    raise InterruptedError("Run LinkUSB Bulk interrompido.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", type=Path)
+    parser.add_argument("--port", type=int, choices=range(len(ENDPOINTS)), default=0)
+    report = os.environ.get("T425_LINKUSB_TELEMETRY_FILE")
+    args = parser.parse_args()
+    signal.signal(signal.SIGTERM, interrupt)
+    try:
+        image = args.image.read_bytes()
+        if not image or image[0] < 2 or len(image) <= image[0]:
+            raise ValueError("Imagem de boot INMOS ausente ou truncada.")
+        with BulkLink(args.port, Path(report) if report else None) as link:
+            link.publish("CONNECTED")
+            print(f"LINKUSB_BULK_CONNECTED Link{args.port}", flush=True)
+            link.reset()
+            link.write(image)
+            link.publish("CONNECTED")
+            print(f"LINKUSB_BULK_BOOT bytes={len(image)}", flush=True)
+            code = serve_console(link)
+    except (OSError, ValueError, KeyboardInterrupt) as error:
+        print(f"LINKUSB_BULK=FAIL — {error}", file=sys.stderr)
+        return 1
+    print(f"LINKUSB_BULK={'PASS' if code == 0 else 'FAIL'} (exit with {code})", flush=True)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

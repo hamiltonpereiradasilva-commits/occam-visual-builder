@@ -10,8 +10,8 @@ if [[ "${1:-}" == "--stop-only" ]]; then
 elif [[ "${1:-}" == "--distributed" ]]; then
     mode=(--distributed-runner)
     shift
-elif [[ "${1:-}" == "--physical" ]]; then
-    mode=(--physical)
+elif [[ "${1:-}" == "--physical" || "${1:-}" == "--physical-bulk" ]]; then
+    mode=("$1")
     shift
 fi
 local_install=${1:-"$HOME/occam-visual-builder"}
