@@ -1,6 +1,8 @@
 """Identify where a macOS LinkUSB run fails, using an existing Hello build."""
 
 import argparse
+import ctypes
+from ctypes.util import find_library
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,10 @@ import subprocess
 import sys
 import tempfile
 from xml.parsers.expat import ExpatError
+
+
+LEGACY_ID = (0x2E8A, 0x000A)
+BULK_ID = (0x1209, 0x4250)
 
 
 def usb_devices(node):
@@ -38,15 +44,71 @@ def inventory(report):
         devices = list(usb_devices(root))
     except (OSError, ValueError, ExpatError, subprocess.SubprocessError) as error:
         print(f"Inventário USB indisponível: {error}")
-        return
-    expected = (0x2E8A, 0x000A)
-    matches = sum((vid, pid) == expected for vid, pid, _ in devices)
+        return []
+    matches = sum((vid, pid) == LEGACY_ID for vid, pid, _ in devices)
     print(f"Dispositivos USB 2e8a:000a detectados pelo Mac: {matches}", flush=True)
     lines = [f"{vid:04x}:{pid:04x} {name}" for vid, pid, name in devices
-             if vid == expected[0] or re.search(r"LinkUSB|Pico|RP2040|FTDI|serial", name, re.I)]
+             if (vid, pid) == BULK_ID or vid == LEGACY_ID[0]
+             or re.search(r"LinkUSB|Pico|RP2040|FTDI|serial", name, re.I)]
     (report / "usb.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
     for line in lines:
         print(line)
+    return devices
+
+
+def load_libusb():
+    candidates = (find_library("usb-1.0"), "/usr/local/lib/libusb-1.0.dylib",
+                  "/opt/homebrew/lib/libusb-1.0.dylib")
+    for path in candidates:
+        if path:
+            try:
+                return ctypes.CDLL(path)
+            except OSError:
+                continue
+    raise OSError("Biblioteca libusb-1.0 não encontrada.")
+
+
+def probe_bulk_status():
+    usb = load_libusb()
+    ptr = ctypes.c_void_p
+    byte = ctypes.c_uint8
+    word = ctypes.c_uint16
+    usb.libusb_init.argtypes = [ctypes.POINTER(ptr)]
+    usb.libusb_exit.argtypes = [ptr]
+    usb.libusb_exit.restype = None
+    usb.libusb_open_device_with_vid_pid.argtypes = [ptr, word, word]
+    usb.libusb_open_device_with_vid_pid.restype = ptr
+    usb.libusb_close.argtypes = [ptr]
+    usb.libusb_close.restype = None
+    usb.libusb_control_transfer.argtypes = [ptr, byte, byte, word, word,
+                                            ctypes.POINTER(byte), word, ctypes.c_uint]
+    usb.libusb_error_name.argtypes = [ctypes.c_int]
+    usb.libusb_error_name.restype = ctypes.c_char_p
+
+    def error_name(code):
+        return usb.libusb_error_name(code).decode("ascii", errors="replace")
+
+    context = ptr()
+    status = usb.libusb_init(ctypes.byref(context))
+    if status < 0:
+        raise OSError(f"Inicialização do libusb: {error_name(status)}")
+    try:
+        device = usb.libusb_open_device_with_vid_pid(context, *BULK_ID)
+        if not device:
+            raise OSError("libusb não abriu o dispositivo 1209:4250.")
+        try:
+            # B2 is a device-to-host read of the masks configured on both links.
+            masks = (byte * 2)()
+            result = usb.libusb_control_transfer(device, 0xC0, 0xB2, 0, 0, masks, len(masks), 2000)
+            if result < 0:
+                raise OSError(f"Leitura B2: {error_name(result)}")
+            if result != len(masks):
+                raise OSError(f"Leitura B2 retornou {result} bytes. Esperados {len(masks)}.")
+            return tuple(masks)
+        finally:
+            usb.libusb_close(device)
+    finally:
+        usb.libusb_exit(context)
 
 
 def hello_image(directory):
@@ -86,7 +148,17 @@ def main():
     report = Path(tempfile.mkdtemp(prefix="occam-linkusb-", dir=downloads))
     print(f"Relatórios em {report}", flush=True)
     print(f"Imagem do Build: {image}", flush=True)
-    inventory(report)
+    devices = inventory(report)
+    if any((vid, pid) == BULK_ID for vid, pid, _ in devices):
+        print("O LinkUSB Bulk usa um protocolo diferente do backend USB_VENDOR do Run.")
+        try:
+            link0, link1 = probe_bulk_status()
+            status = f"LINKUSB_BULK_EP0=PASS Link0=0x{link0:02x} Link1=0x{link1:02x}"
+        except OSError as error:
+            status = f"LINKUSB_BULK_EP0=FAIL — {error}"
+        print(status)
+        (report / "bulk-status.log").write_text(status + "\n", encoding="utf-8")
+        return
 
     telemetry = report / "linkusb.json"
     env = os.environ.copy()
