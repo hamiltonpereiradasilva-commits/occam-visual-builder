@@ -94,8 +94,10 @@ Para a placa **LINKUSB Bulk** (`1209:4250`), selecione
 **Físico — LinkUSB Bulk** ou rode o validador com `--physical-bulk`.
 Esse caminho usa o Link0 para o boot e atende as operações HOSTIO
 de console e encerramento necessárias ao Hello. O LinkMonitor conta
-bytes na interface USB. A confirmação física de cada byte pelo
-transputer depende dos sinais ACK, que o firmware não expõe ao host.
+bytes na interface USB. Com firmware compatível com o relatório B4,
+o Run confirma o ACK físico do primeiro byte e de cada bloco antes de
+enviar o próximo. Sem B4, o envio usa apenas os retornos da interface
+USB.
 
 No Mac, o executor de linha de comando do commit `55bde8b` carregou
 3.267 bytes do Hello de INMOS pelo Link0, recebeu `Hello world...` e

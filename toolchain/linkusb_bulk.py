@@ -17,8 +17,13 @@ from project.model import atomic_json
 USB_BULK = "USB_BULK"
 VID, PID = 0x1209, 0x4250
 ENDPOINTS = ((0x02, 0x86), (0x04, 0x88))
+USB_PACKET_SIZE = 64
 USB_TIMEOUT_MS = 5000
 MAX_HOSTIO_BODY = 1038
+
+
+class B4Unavailable(OSError):
+    pass
 
 
 def load_libusb():
@@ -134,6 +139,8 @@ class BulkLink:
     def b4_status(self):
         data = (c.c_uint8 * 56)()
         result = self.usb.libusb_control_transfer(self.device, 0xC0, 0xB4, 0, self.port, data, len(data), 1000)
+        if result == -9:  # LIBUSB_ERROR_PIPE on firmware without B4.
+            raise B4Unavailable(f"Leitura B4 no Link{self.port}: LIBUSB_ERROR_PIPE")
         self.check(result, "Leitura B4")
         if result != len(data) or bytes(data[:6]) != b"F271\x01" + bytes([self.port]):
             raise ValueError("Resposta B4 incompatível com o formato F271.")
@@ -150,8 +157,8 @@ class BulkLink:
         }
 
     def write(self, data):
-        for offset in range(0, len(data), 64):
-            chunk = data[offset:offset + 64]
+        for offset in range(0, len(data), USB_PACKET_SIZE):
+            chunk = data[offset:offset + USB_PACKET_SIZE]
             buffer = (c.c_uint8 * len(chunk)).from_buffer_copy(chunk)
             transferred = c.c_int()
             code = self.usb.libusb_bulk_transfer(
@@ -161,6 +168,41 @@ class BulkLink:
             self.check(code, "Bulk OUT")
             if transferred.value != len(chunk):
                 raise OSError(f"Bulk OUT parcial no Link{self.port}: {transferred.value}/{len(chunk)}.")
+
+    def wait_for_boot_ack(self, previous_ack, count, offset):
+        deadline = time.monotonic() + USB_TIMEOUT_MS / 1000
+        confirmed = 0
+        while time.monotonic() < deadline:
+            status = self.b4_status()
+            confirmed = (status["ack_rx"] - previous_ack) & 0xffffffff
+            if confirmed > count:
+                raise OSError(f"ACK adicional durante o boot no Link{self.port}, byte {offset + 1}.")
+            if confirmed == count and not (status["tx_queue"] or status["tx_waiting_ack"]):
+                return status["ack_rx"]
+            time.sleep(0.005)
+        raise TimeoutError(f"Boot no Link{self.port} parou no byte {offset + confirmed + 1}; "
+                           f"o bloco recebeu {confirmed}/{count} ACK.")
+
+    def write_boot(self, image):
+        try:
+            status = self.b4_status()
+        except B4Unavailable as error:
+            print(f"LINKUSB_BULK_BOOT_ACK=UNAVAILABLE — {error}", file=sys.stderr, flush=True)
+            self.write(image)
+            return
+        if status["tx_queue"] or status["tx_waiting_ack"]:
+            raise OSError(f"Link{self.port} ocupado antes do boot: fila TX={status['tx_queue']}, "
+                          f"aguardando ACK={status['tx_waiting_ack']}.")
+
+        ack = status["ack_rx"]
+        self.write(image[:1])
+        ack = self.wait_for_boot_ack(ack, 1, 0)
+        print("LINKUSB_BULK_FIRST_BYTE_ACK=PASS", flush=True)
+        for offset in range(1, len(image), USB_PACKET_SIZE):
+            chunk = image[offset:offset + USB_PACKET_SIZE]
+            self.write(chunk)
+            ack = self.wait_for_boot_ack(ack, len(chunk), offset)
+        print(f"LINKUSB_BULK_BOOT_ACK=PASS bytes={len(image)}", flush=True)
 
     def read(self, size):
         buffer = (c.c_uint8 * 64)()
@@ -278,7 +320,7 @@ def main():
             try:
                 link.reset()
                 phase = "BOOT"
-                link.write(image)
+                link.write_boot(image)
                 link.publish("CONNECTED")
                 print(f"LINKUSB_BULK_BOOT bytes={len(image)}", flush=True)
                 phase = "HOSTIO"
