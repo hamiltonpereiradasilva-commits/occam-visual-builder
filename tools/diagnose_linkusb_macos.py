@@ -1,6 +1,7 @@
 """Identify where a macOS LinkUSB run fails, using an existing Hello build."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -39,16 +40,35 @@ def inventory(report):
         print(line)
 
 
+def hello_image(directory):
+    image = directory / "work/hello-new.btl"
+    if image.is_file():
+        return image
+
+    launch = directory / "logs/RUN.launch.json"
+    if launch.is_file():
+        reading = json.loads(launch.read_text(encoding="utf-8"))
+        if not isinstance(reading, dict) or reading.get("stage") != "RUN" or not isinstance(reading.get("cwd"), str):
+            raise ValueError(f"Registro de Run inválido: {launch}")
+        work = Path(reading["cwd"]).resolve()
+        if work.name != "work" or work.parent.parent != directory.parent:
+            raise ValueError(f"O Run aponta para fora da pasta de builds: {work}")
+        image = work / "hello-new.btl"
+        if image.is_file():
+            return image
+    raise FileNotFoundError(f"Imagem ausente: {image}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("build", type=Path, help="diretório do Build aprovado")
+    parser.add_argument("attempt", type=Path, help="diretório do Run ou do Build do Hello")
     args = parser.parse_args()
-    build = args.build.resolve()
-    work = build / "work"
-    image = work / "hello-new.btl"
-    if not image.is_file():
-        parser.error(f"Imagem ausente: {image}")
-    runtime = build.parents[3] / "ovcl/runtime/t425-sim-macos/build/macos/t425-sim"
+    directory = args.attempt.resolve()
+    try:
+        image = hello_image(directory)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    runtime = directory.parents[3] / "ovcl/runtime/t425-sim-macos/build/macos/t425-sim"
     if not runtime.is_file():
         parser.error(f"Runtime da cópia de teste ausente: {runtime}")
 
@@ -56,6 +76,7 @@ def main():
     downloads.mkdir(exist_ok=True)
     report = Path(tempfile.mkdtemp(prefix="occam-linkusb-", dir=downloads))
     print(f"Relatórios em {report}", flush=True)
+    print(f"Imagem do Build: {image}", flush=True)
     inventory(report)
 
     telemetry = report / "linkusb.json"
@@ -70,7 +91,7 @@ def main():
         try:
             run = subprocess.run(
                 [str(runtime), "-sz", "-sl", "T425SIM0", "-sb", image.name],
-                cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=errors,
+                cwd=image.parent, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=errors,
                 timeout=30,
             )
             print(f"Código de saída do Run: {run.returncode}")
