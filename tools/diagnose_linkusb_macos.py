@@ -9,15 +9,21 @@ import re
 import subprocess
 import sys
 import tempfile
+from xml.parsers.expat import ExpatError
 
 
-def usb_devices(nodes):
-    for node in nodes:
-        vendor, product = node.get("idVendor"), node.get("idProduct")
-        if type(vendor) is int and type(product) is int:
-            name = node.get("USB Product Name") or node.get("IORegistryEntryName", "")
-            yield vendor, product, name
-        yield from usb_devices(node.get("IORegistryEntryChildren", []))
+def usb_devices(node):
+    if isinstance(node, list):
+        for child in node:
+            yield from usb_devices(child)
+        return
+    if not isinstance(node, dict):
+        return
+    vendor, product = node.get("idVendor"), node.get("idProduct")
+    if type(vendor) is int and type(product) is int:
+        name = node.get("USB Product Name") or node.get("IORegistryEntryName", "")
+        yield vendor, product, name if isinstance(name, str) else ""
+    yield from usb_devices(node.get("IORegistryEntryChildren", []))
 
 
 def inventory(report):
@@ -26,8 +32,11 @@ def inventory(report):
             ["/usr/sbin/ioreg", "-a", "-p", "IOUSB", "-l"],
             capture_output=True, timeout=10, check=True,
         )
-        devices = list(usb_devices(plistlib.loads(reading.stdout)))
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        root = plistlib.loads(reading.stdout)
+        if not isinstance(root, (list, dict)):
+            raise ValueError("Estrutura inesperada no inventário do ioreg.")
+        devices = list(usb_devices(root))
+    except (OSError, ValueError, ExpatError, subprocess.SubprocessError) as error:
         print(f"Inventário USB indisponível: {error}")
         return
     expected = (0x2E8A, 0x000A)
