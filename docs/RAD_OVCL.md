@@ -200,7 +200,10 @@ No commit `97ae5e2`, a mesma imagem `network-new.btl` passou pelo
 botão **Run** da RAD/OVCL no Linux e pelo executor da VM no Mac.
 O teste no Mac registrou `OVCL_VM_INMOS_DISTRIBUTED=PASS` em
 61.964 rodadas, com boot do segundo nó pelo Link2, resposta
-`90 -> 91` e encerramento HOSTIO com código 0.
+`90 -> 91` e encerramento HOSTIO com código 0. No commit `8c89dcb`,
+o script `--distributed` também concluiu **Build → Run** pela RAD/OVCL
+no Mac em uma única execução, usando a imagem recém-gerada pelo ICOLLECT.
+O resultado foi `OVCL_INMOS_DISTRIBUTED=PASS`.
 
 Para repetir a execução sem recompilar com INMOS, use
 `OCCAM_DISTRIBUTED_BTL=/caminho/network-new.btl ./tools/validate_virtual_network.command`.
@@ -274,6 +277,5 @@ a transmissão do Link1 do nó raiz para o Link2 do segundo nó.
 
 ## Pendências
 
-- Validar no Mac o fluxo completo **Build → Run** pela RAD/OVCL em uma única execução.
 - Adicionar telemetria por porta para hardware físico.
 - Homologar a conexão física e os eventos do LinkUSB de ponta a ponta.
