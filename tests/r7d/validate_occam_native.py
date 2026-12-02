@@ -200,7 +200,10 @@ def main():
     mode.add_argument("--distributed-runner", type=Path)
     mode.add_argument("--physical", action="store_true")
     mode.add_argument("--physical-bulk", action="store_true")
+    parser.add_argument("--reuse-build", action="store_true")
     args = parser.parse_args()
+    if args.reuse_build and not args.physical_bulk:
+        parser.error("--reuse-build requer --physical-bulk.")
     marker = "OVCL_OCCAM_NATIVE_STOP" if args.stop_only else "OVCL_OCCAM_NATIVE"
     if args.distributed_runner:
         marker = "OVCL_INMOS_DISTRIBUTED"
@@ -220,7 +223,7 @@ def main():
         args.report_dir = args.report_dir.resolve()
         args.report_dir.mkdir(parents=True, exist_ok=True)
         report = args.report_dir / "rad-console.log"
-        copied = project.save_as(args.report_dir / "projeto")
+        copied = project if args.reuse_build else project.save_as(args.report_dir / "projeto")
         copied.identity()
 
         app = QApplication.instance() or QApplication([])
@@ -249,14 +252,18 @@ def main():
                 window.canvas.load_form(form)
                 window.form_path = form
                 execution.virtual_runner = str(args.distributed_runner.resolve())
-            print("Compilando pelo botão Build da RAD/OVCL…", flush=True)
-            wait_for_operation(
-                app, execution, execution.toolbar_actions["Build"],
-                ("OC", "ILIST", "ILINK",
-                 *(f"ILINK_{entry}" for entry in copied.additional_entry_procedures),
-                 "OCCONF", "ICOLLECT"),
-                args.build_timeout, report, errors,
-            )
+            if args.reuse_build:
+                image = execution.controller.verified_image()
+                print(f"Imagem verificada do Build anterior: {image}", flush=True)
+            else:
+                print("Compilando pelo botão Build da RAD/OVCL…", flush=True)
+                wait_for_operation(
+                    app, execution, execution.toolbar_actions["Build"],
+                    ("OC", "ILIST", "ILINK",
+                     *(f"ILINK_{entry}" for entry in copied.additional_entry_procedures),
+                     "OCCONF", "ICOLLECT"),
+                    args.build_timeout, report, errors,
+                )
             if args.distributed_runner:
                 print("Executando a imagem INMOS da rede pelo botão Run…", flush=True)
                 validate_distributed_run(app, execution, args.report_dir, errors)
@@ -276,6 +283,8 @@ def main():
                 if args.expect_stdout not in stdout.read_text(errors="replace"):
                     raise RuntimeError(f"Saída esperada ausente. Veja {stdout}")
             if args.physical or args.physical_bulk:
+                if args.physical_bulk and result["stages"][0]["environment"]["T425_VM09_BACKEND"] != "USB_BULK":
+                    raise RuntimeError("O Run físico não acionou o backend LinkUSB Bulk.")
                 validate_physical_monitor(monitor, result)
             else:
                 stderr = Path(result["stages"][0]["logs"]["stderr"]["path"])

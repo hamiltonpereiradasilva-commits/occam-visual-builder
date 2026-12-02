@@ -191,7 +191,7 @@ class Controller:
                 if self.cancel_event.is_set(): raise InterruptedError('Execução cancelada.')
                 result = self._stage(
                     run_dir, stage, args, work, product, timeout,
-                    physical=physical and stage == 'RUN',
+                    physical=physical if stage == 'RUN' else False,
                 )
                 outcome['stages'].append(result)
                 atomic_json(run_dir / 'result.json', outcome)

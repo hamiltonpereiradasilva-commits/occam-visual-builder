@@ -4,6 +4,7 @@ set -o pipefail
 
 root=${0:A:h:h}
 mode=()
+reused_project=''
 if [[ "${1:-}" == "--stop-only" ]]; then
     mode=(--stop-only)
     shift
@@ -13,9 +14,17 @@ elif [[ "${1:-}" == "--distributed" ]]; then
 elif [[ "${1:-}" == "--physical" || "${1:-}" == "--physical-bulk" ]]; then
     mode=("$1")
     shift
+elif [[ "${1:-}" == "--physical-bulk-run-only" ]]; then
+    if [[ -z "${2:-}" ]]; then
+        printf 'Informe o caminho do project.occam.json do Build anterior.\n' >&2
+        exit 2
+    fi
+    mode=(--physical-bulk --reuse-build)
+    reused_project=$2
+    shift 2
 fi
 local_install=${1:-"$HOME/occam-visual-builder"}
-project=${2:-"$local_install/examples/hello/project.occam.json"}
+project=${reused_project:-${2:-"$local_install/examples/hello/project.occam.json"}}
 if [[ "${mode[1]:-}" == "--distributed-runner" ]]; then
     project="$root/examples/distributed/project.occam.json"
 fi
@@ -61,7 +70,7 @@ if [[ "${mode[1]:-}" == "--distributed-runner" ]]; then
     "$python" runtime/t425-vm/build_vm.py "$local_install/runtime/t425-sim-macos/baseline" "$runner" \
         2>&1 | tee "$report/build-vm.log"
     mode+=("$runner")
-elif [[ "$project" == "$local_install/examples/hello/project.occam.json" ]]; then
+elif [[ "$project" == "$local_install/examples/hello/project.occam.json" || -n "$reused_project" ]]; then
     expected=(--expect-stdout 'Hello world...')
 fi
 "$python" tests/r7d/validate_occam_native.py "$project" "$report" "${expected[@]}" "${mode[@]}" \

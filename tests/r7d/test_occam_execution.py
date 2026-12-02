@@ -2,14 +2,57 @@
 
 from pathlib import Path
 from queue import Queue
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from PySide6.QtWidgets import QApplication
 
+from project.model import Project, sha
 from rad.ui.ovcl_window import OVCLWindow
-from toolchain.controller import StaleImage, State
+from toolchain.controller import Controller, StaleImage, State
+from toolchain.linkusb_bulk import USB_BULK
+
+
+def validate_bulk_routing():
+    window = OVCLWindow()
+    execution = window.occam_execution
+    with TemporaryDirectory() as folder:
+        project = Project(Path(folder) / "project.occam.json")
+        controller = Controller(project)
+        execution.controller = controller
+        window.target_selector.setCurrentIndex(2)
+        image = project.root / "hello-new.btl"
+        image.touch()
+        popen = subprocess.Popen
+        child = (
+            "import json, os, pathlib; "
+            "pathlib.Path(os.environ['T425_LINKUSB_TELEMETRY_FILE']).write_text("
+            "json.dumps(dict(status='UNBOUND', bytes_sent=20, bytes_received=12, port=0))); "
+            "print('LINKUSB_BULK=PASS (exit with 0)')"
+        )
+
+        def start_process(command, **options):
+            assert command == [sys.executable, "-m", "toolchain.linkusb_bulk", image.name]
+            assert options["env"]["T425_VM09_BACKEND"] == USB_BULK
+            return popen([sys.executable, "-c", child], **options)
+
+        with (
+            patch.object(project, "identity", return_value=("test", {})),
+            patch.object(controller, "verified_image", return_value=image),
+            patch("toolchain.controller.RUNTIME", image),
+            patch("toolchain.controller.RUNTIME_SHA256", sha(image)),
+            patch("toolchain.controller.subprocess.Popen", side_effect=start_process),
+        ):
+            execution.toolbar_actions["Run"].trigger()
+            controller.wait(timeout=5)
+            assert controller.last_result["status"] == "SUCCESS", controller.last_result
+        monitor = window.canvas.add_component("LinkMonitor", 24, 24).control
+        execution.poll()
+        assert monitor.telemetry() == {"TXCount": 20, "RXCount": 12, "ACKCount": None}
+    assert window.close()
 
 
 def main():
@@ -130,6 +173,7 @@ def main():
         assert args[0] == "--hostio" and args[-2:] == ["2000", str(image)]
         execution.virtual_process = None
     assert window.close()
+    validate_bulk_routing()
     app.processEvents()
     print("OVCL_OCCAM_EXECUTION=PASS")
 
