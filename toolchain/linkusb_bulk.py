@@ -43,6 +43,7 @@ class BulkLink:
             "close": ([pointer], None),
             "claim_interface": ([pointer, c.c_int], c.c_int),
             "release_interface": ([pointer, c.c_int], c.c_int),
+            "reset_device": ([pointer], c.c_int),
             "control_transfer": ([pointer, byte, byte, word, word, c.POINTER(byte), word, c.c_uint], c.c_int),
             "bulk_transfer": ([pointer, byte, c.POINTER(byte), c.c_int, c.POINTER(c.c_int), c.c_uint], c.c_int),
             "error_name": ([c.c_int], c.c_char_p),
@@ -121,6 +122,14 @@ class BulkLink:
         if result != len(masks):
             raise OSError(f"Leitura B2 incompleta: {result}/{len(masks)} bytes.")
         return masks[self.port]
+
+    def reset_usb(self):
+        code = self.usb.libusb_reset_device(self.device)
+        if code == -5:  # LIBUSB_ERROR_NOT_FOUND requires reopening the handle.
+            print("LINKUSB_BULK_USB_RESET=REENUMERATE", flush=True)
+        else:
+            self.check(code, "Reinicialização USB")
+            print("LINKUSB_BULK_USB_RESET=PASS", flush=True)
 
     def b4_status(self):
         data = (c.c_uint8 * 56)()
@@ -235,14 +244,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path, nargs="?")
     parser.add_argument("--inspect", action="store_true", help="ler B2/B4 sem enviar dados de boot")
+    parser.add_argument("--reset-usb", action="store_true", help="reinicializar o adaptador no barramento USB antes da inspeção")
     parser.add_argument("--port", type=int, choices=range(len(ENDPOINTS)), default=0)
     report = os.environ.get("T425_LINKUSB_TELEMETRY_FILE")
     args = parser.parse_args()
     if args.inspect == (args.image is not None):
         parser.error("Use --inspect ou informe uma imagem de boot.")
+    if args.reset_usb and not args.inspect:
+        parser.error("--reset-usb requer --inspect.")
     signal.signal(signal.SIGTERM, interrupt)
     try:
         if args.inspect:
+            if args.reset_usb:
+                with BulkLink(args.port, None, claim_interface=False) as link:
+                    link.reset_usb()
+                time.sleep(1)
             with BulkLink(args.port, None, claim_interface=False) as link:
                 try:
                     pins = f"0x{link.pin_status():02x}"
