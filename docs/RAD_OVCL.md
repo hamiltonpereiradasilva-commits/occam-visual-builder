@@ -103,6 +103,10 @@ No Mac, o executor de linha de comando do commit `55bde8b` carregou
 3.267 bytes do Hello de INMOS pelo Link0, recebeu `Hello world...` e
 terminou com `LINKUSB_BULK=PASS (exit with 0)`. O teste
 `--physical-bulk` verifica também o Run pela RAD/OVCL e o LinkMonitor.
+No commit `ff4a502`, o teste `--physical-bulk-run-only` passou no Mac
+reutilizando o Build. A RAD/OVCL executou o Hello pelo Link0 e
+confirmou `OVCL_LINKUSB_PHYSICAL_MONITOR=PASS (TX=3275, RX=32)` e
+`OVCL_LINKUSB_PHYSICAL=PASS`.
 
 O runtime atual executa um core T425 na via virtual. A inicialização
 de vários cores a partir de um formulário e a execução de modelos T800
@@ -305,5 +309,4 @@ a transmissão do Link1 do nó raiz para o Link2 do segundo nó.
 ## Pendências
 
 - Estender a telemetria física às demais portas quando o backend expuser contadores por porta.
-- Validar no Mac o Run físico pelo LinkUSB Bulk na RAD/OVCL e conferir o LinkMonitor.
 - Homologar os eventos do LinkUSB.
