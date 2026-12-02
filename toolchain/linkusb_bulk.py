@@ -33,7 +33,7 @@ def load_libusb():
 
 
 class BulkLink:
-    def __init__(self, port, report):
+    def __init__(self, port, report, *, claim_interface=True):
         self.usb = load_libusb()
         pointer, byte, word = c.c_void_p, c.c_uint8, c.c_uint16
         signatures = {
@@ -52,6 +52,7 @@ class BulkLink:
             method.argtypes, method.restype = args, result
 
         self.port = port
+        self.claim_interface = claim_interface
         self.out_endpoint, self.in_endpoint = ENDPOINTS[port]
         self.report = report
         self.context = pointer()
@@ -78,7 +79,8 @@ class BulkLink:
             self.device = self.usb.libusb_open_device_with_vid_pid(self.context, VID, PID)
             if not self.device:
                 raise OSError("Não foi possível abrir o LinkUSB Bulk 1209:4250.")
-            self.check(self.usb.libusb_claim_interface(self.device, self.port), "Abertura da interface USB")
+            if self.claim_interface:
+                self.check(self.usb.libusb_claim_interface(self.device, self.port), "Abertura da interface USB")
         except BaseException:
             if self.device:
                 self.usb.libusb_close(self.device)
@@ -87,7 +89,8 @@ class BulkLink:
         return self
 
     def __exit__(self, *_):
-        self.usb.libusb_release_interface(self.device, self.port)
+        if self.claim_interface:
+            self.usb.libusb_release_interface(self.device, self.port)
         self.usb.libusb_close(self.device)
         self.usb.libusb_exit(self.context)
         self.publish("UNBOUND")
@@ -240,8 +243,12 @@ def main():
     signal.signal(signal.SIGTERM, interrupt)
     try:
         if args.inspect:
-            with BulkLink(args.port, None) as link:
-                print(f"LINKUSB_BULK_PINS Link{args.port}=0x{link.pin_status():02x}", flush=True)
+            with BulkLink(args.port, None, claim_interface=False) as link:
+                try:
+                    pins = f"0x{link.pin_status():02x}"
+                except OSError as error:
+                    pins = f"indisponível ({error})"
+                print(f"LINKUSB_BULK_PINS Link{args.port}={pins}", flush=True)
                 report_b4(link)
             return 0
         image = args.image.read_bytes()
