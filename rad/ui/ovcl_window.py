@@ -1,4 +1,5 @@
 from rad.components.factory import ComponentFactory
+from rad.ui.project_session import ProjectSession
 from rad.components.topology import topology_summary
 import sys
 
@@ -41,6 +42,13 @@ class OVCLWindow(CompactWindow):
         )
 
         self.install_catalog()
+        self.project_session = ProjectSession(self)
+
+    def closeEvent(self, event):
+        if self.project_session.can_close():
+            super().closeEvent(event)
+        else:
+            event.ignore()
 
     def install_catalog(self):
 
