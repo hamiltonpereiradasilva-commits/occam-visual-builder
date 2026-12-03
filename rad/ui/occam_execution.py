@@ -7,8 +7,9 @@ import re
 import tempfile
 
 from PySide6.QtCore import QObject, QProcess, QTimer
-from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QToolBar
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
+from project.files import atomic_bytes, project_lock
 from project.model import Project
 from rad.components.topology import TOPOLOGY_SCHEMA, virtual_topology_inputs
 from toolchain.controller import Controller, ProjectBusy, StaleImage, State
@@ -20,6 +21,12 @@ class OccamExecution(QObject):
         super().__init__(window)
         self.window = window
         self.controller = None
+        self.editor = window.editor
+        self.console = window.console
+        self.loaded_source = b""
+        self.editor.clear()
+        window.source_node.setHidden(True)
+        window.tree.itemClicked.connect(self.select_source)
         self.virtual_process = None
         self.debug_active = False
         self.debug_paused = False
@@ -56,16 +63,26 @@ class OccamExecution(QObject):
         self.debug_clear = debug_menu.addAction("Remover ponto de parada…", self.clear_debug_break)
         self.debug_memory = debug_menu.addAction("Ler memória…", self.read_virtual_memory)
 
-        callbacks = {"Build": self.build, "Run": self.run, "Stop": self.stop}
-        self.toolbar_actions = {}
-        for toolbar in window.findChildren(QToolBar):
-            for action in toolbar.actions():
-                name = action.text()
-                if name in callbacks:
-                    self.toolbar_actions[name] = action
-                    action.setToolTip(name + " — projeto OCCAM")
-                    action.triggered.connect(callbacks[name])
+        project_menu = window.main_menus["Project"]
+        for name, label, callback in (
+            ("New", "Novo projeto OCCAM", self.new_project),
+            ("Open", "Abrir projeto OCCAM", self.open_project),
+            ("Save", "Salvar fonte principal", self.save_source),
+        ):
+            action = window.main_actions[name]
+            action.setToolTip(label)
+            action.triggered.connect(callback)
+            project_menu.addAction(action)
+        self.toolbar_actions = {
+            name: window.main_actions[name] for name in ("Build", "Run", "Stop")
+        }
+        for name, callback in (("Build", self.build), ("Run", self.run), ("Stop", self.stop)):
+            action = self.toolbar_actions[name]
+            action.setToolTip(name + " — projeto OCCAM")
+            action.triggered.connect(callback)
+            window.main_menus["Run"].addAction(action)
 
+        self.editor.document().modificationChanged.connect(self.sync_actions)
         self.timer = QTimer(self)
         self.timer.setInterval(60)
         self.timer.timeout.connect(self.poll)
@@ -86,7 +103,16 @@ class OccamExecution(QObject):
         self.window.target_selector.setEnabled(not busy)
         self.open_action.setEnabled(not busy)
         self.build_action.setEnabled(not busy)
-        self.run_action.setEnabled(not busy)
+        modified = self.editor.document().isModified()
+        self.run_action.setEnabled(not busy and not modified)
+        self.editor.setReadOnly(self.controller is None or busy)
+        for name in ("New", "Open"):
+            self.window.main_actions[name].setEnabled(not busy)
+        self.window.main_actions["Save"].setEnabled(self.controller is not None and modified and not busy)
+        if self.controller is not None and not self.window.source_node.isHidden():
+            label = self.controller.project.source + (" *" if modified else "")
+            self.window.workspace.setTabText(1, label)
+            self.window.source_node.setText(0, label)
         self.stop_action.setEnabled(busy)
         self.debug_start.setEnabled(not busy)
         self.debug_step.setEnabled(self.debug_paused)
@@ -96,7 +122,7 @@ class OccamExecution(QObject):
         self.debug_memory.setEnabled(self.debug_paused)
         self.debug_pause.setEnabled(self.debug_active and self.debug_continuous)
         for name, action in self.toolbar_actions.items():
-            action.setEnabled(busy if name == "Stop" else not busy)
+            action.setEnabled(busy if name == "Stop" else not busy and (name != "Run" or not modified))
 
     def open_project(self):
         if self.busy:
@@ -106,23 +132,89 @@ class OccamExecution(QObject):
             self.window, "Abrir projeto OCCAM", "",
             "Projetos OCCAM (*.occam.json);;Arquivos JSON (*.json)",
         )
-        if not path:
+        if not path or not self.can_close():
             return False
 
         try:
-            controller = Controller(Project.open(path))
+            self.load_project(Project.open(path))
         except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as error:
             self.report_error(error)
             return False
 
-        self.controller = controller
+        return True
+
+    def load_project(self, project):
+        source = project.file(project.source).read_bytes()
+        text = source.decode("utf-8")
+        self.controller = Controller(project)
+        self.loaded_source = source
+        self.editor.setPlainText(text)
+        self.editor.document().setModified(False)
+        self.window.project_node.setText(0, project.name)
+        self.window.source_node.setHidden(False)
+        self.window.workspace.setCurrentIndex(1)
         self.virtual_registers.clear()
         self.virtual_links.clear()
-        self.refresh_telemetry()
         self.update_monitors(None)
-        self.window.console.appendPlainText(f"Projeto OCCAM: {controller.project.name}")
-        self.window.statusBar().showMessage(f"Projeto aberto: {controller.project.name}")
-        return True
+        self.console.appendPlainText(f"Projeto OCCAM: {project.name}")
+        self.window.statusBar().showMessage(f"Projeto aberto: {project.name}")
+        self.sync_actions()
+
+    def select_source(self, node, _column):
+        if node is self.window.source_node and self.controller is not None:
+            self.window.workspace.setCurrentIndex(1)
+            self.editor.setFocus()
+
+    def can_close(self):
+        if self.busy:
+            QMessageBox.information(self.window, "Projeto OCCAM", "Aguarde ou use Stop.")
+            return False
+        if not self.editor.document().isModified():
+            return True
+        choice = QMessageBox.question(
+            self.window, "Fonte alterado", "Salvar o fonte principal?",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if choice == QMessageBox.StandardButton.Save:
+            return self.save_source()
+        return choice == QMessageBox.StandardButton.Discard
+
+    def new_project(self):
+        folder, _ = QFileDialog.getSaveFileName(
+            self.window, "Nome da nova pasta do projeto OCCAM"
+        )
+        if not folder or not self.can_close():
+            return
+        try:
+            project = Project.create(folder, name=Path(folder).name)
+            self.load_project(project)
+        except (OSError, ValueError, TypeError) as error:
+            self.report_error(error)
+
+    def save_source(self):
+        if not self.controller or self.busy:
+            return False
+        if not self.editor.document().isModified():
+            return True
+        project = self.controller.project
+        try:
+            with project_lock(project):
+                path = project.file(project.source)
+                if path.read_bytes() != self.loaded_source:
+                    raise ValueError("O fonte mudou no disco. Reabra o projeto antes de salvar.")
+                text = self.editor.toPlainText()
+                if b"\r\n" in self.loaded_source and b"\n" not in self.loaded_source.replace(b"\r\n", b""):
+                    text = text.replace("\n", "\r\n")
+                source = text.encode("utf-8")
+                atomic_bytes(path, source)
+                self.loaded_source = source
+            self.editor.document().setModified(False)
+            return True
+        except (OSError, ValueError) as error:
+            self.report_error(error)
+            return False
 
     def report_error(self, error):
         self.window.console.appendPlainText(str(error))
@@ -130,7 +222,7 @@ class OccamExecution(QObject):
         QMessageBox.warning(self.window, "Execução OCCAM", str(error))
 
     def start(self, operation):
-        if self.busy:
+        if self.busy or (operation == "run" and self.editor.document().isModified()):
             return
         if any(item.kind in TOPOLOGY_SCHEMA for item in self.window.canvas.items):
             if operation == "run" and self.window.target_selector.currentIndex() == 0:
@@ -145,6 +237,8 @@ class OccamExecution(QObject):
         if self.controller is None and not self.open_project():
             return
 
+        if operation == "build" and not self.save_source():
+            return
         self.window.output_dock.show()
         if operation == "run":
             self.virtual_registers.clear()
@@ -313,6 +407,8 @@ class OccamExecution(QObject):
                     images.append("--boot-from-link")
                     continue
                 if boot_mode == "PROJECT":
+                    if self.editor.document().isModified():
+                        raise ValueError("Salve e compile o fonte alterado antes de iniciar a rede.")
                     if index != 0:
                         raise ValueError("Use BootMode=PROJECT somente no nó definido em BootNode.")
                     if self.controller is None:

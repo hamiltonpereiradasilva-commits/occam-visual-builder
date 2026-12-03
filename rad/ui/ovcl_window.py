@@ -54,13 +54,10 @@ class OVCLWindow(CompactWindow):
         self.occam_execution = OccamExecution(self)
 
     def closeEvent(self, event):
-        if self.occam_execution.busy:
-            self.statusBar().showMessage(
-                "Aguarde a execução ou use Stop antes de fechar.", 5000
-            )
+        if self.occam_execution.can_close():
+            super().closeEvent(event)
+        else:
             event.ignore()
-            return
-        super().closeEvent(event)
 
     def install_catalog(self):
 
