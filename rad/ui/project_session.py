@@ -59,6 +59,8 @@ class ProjectSession(QObject):
         self.actions["Open"].setEnabled(not busy)
         self.actions["Save"].setEnabled(loaded and modified and not busy)
         self.actions["Build"].setEnabled(loaded and not busy)
+        self.window.topology_action.setEnabled(loaded and not busy)
+        self.window.generate_pgm_action.setEnabled(loaded and not busy)
         self.actions["Run"].setEnabled(
             loaded and not busy and not modified and bool(controller.last_success)
         )
@@ -126,6 +128,20 @@ class ProjectSession(QObject):
         self.window.source_node.setHidden(False)
         self.window.workspace.setCurrentIndex(1)
         self.console.setPlainText(f"Projeto aberto: {project.name}\n{project.path}")
+        self.update_actions()
+
+    def select_configuration(self, name):
+        controller = self.controller
+        if controller is None or controller.busy:
+            raise ValueError("Abra um projeto OCCAM e aguarde o término da operação.")
+        project = controller.project
+        previous = project.configuration
+        configuration = project.select_configuration(name)
+        if configuration != previous:
+            # A different PGM changes the identity checked before Run.
+            controller.last_success = None
+        self.console.appendPlainText(f"Configuração OCCONF: {configuration}")
+        self.window.statusBar().showMessage(f"PGM do projeto: {configuration}", 5000)
         self.update_actions()
 
     def save_source(self):
