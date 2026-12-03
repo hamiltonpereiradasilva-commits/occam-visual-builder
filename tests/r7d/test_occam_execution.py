@@ -5,7 +5,6 @@ from queue import Queue
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from PySide6.QtWidgets import QApplication
@@ -61,7 +60,12 @@ def main():
     execution = window.occam_execution
     execution.report_error = Mock()
     controller = Mock()
-    controller.project = SimpleNamespace(name="Hello")
+    project = Mock(spec=Project)
+    project.name = "Hello"
+    project.source = "hello.occ"
+    project.path = Path("hello.occam.json")
+    project.file.return_value.read_bytes.return_value = b"PROC hello()"
+    controller.project = project
     controller.events = Queue()
     controller.busy = False
 
@@ -72,7 +76,7 @@ def main():
     with (
         patch("rad.ui.occam_execution.QFileDialog.getOpenFileName",
               return_value=("hello.occam.json", "")),
-        patch("rad.ui.occam_execution.Project.open") as open_project,
+        patch("rad.ui.occam_execution.Project.open", return_value=project) as open_project,
         patch("rad.ui.occam_execution.Controller", return_value=controller),
     ):
         execution.toolbar_actions["Build"].trigger()

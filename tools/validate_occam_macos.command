@@ -8,6 +8,9 @@ reused_project=''
 if [[ "${1:-}" == "--stop-only" ]]; then
     mode=(--stop-only)
     shift
+elif [[ "${1:-}" == "--generated-pgm" ]]; then
+    mode=(--generated-pgm)
+    shift
 elif [[ "${1:-}" == "--distributed" ]]; then
     mode=(--distributed-runner)
     shift
@@ -64,6 +67,10 @@ PY
 cd "$copy"
 export QT_QPA_PLATFORM=offscreen PYTHONPATH="$copy"
 "$python" tests/r7d/test_occam_execution.py | tee "$report/controles.log"
+if [[ "${mode[1]:-}" == "--generated-pgm" ]]; then
+    "$python" -m tests.r7d.verify_generated_pgm | tee "$report/pgm-hostio.log"
+    exit 0
+fi
 expected=()
 if [[ "${mode[1]:-}" == "--distributed-runner" ]]; then
     runner="$report/ovcl-t425-vm"

@@ -64,6 +64,8 @@ class OccamExecution(QObject):
         self.debug_memory = debug_menu.addAction("Ler memória…", self.read_virtual_memory)
 
         project_menu = window.main_menus["Project"]
+        project_menu.clear()
+        window.main_menus["Run"].clear()
         for name, label, callback in (
             ("New", "Novo projeto OCCAM", self.new_project),
             ("Open", "Abrir projeto OCCAM", self.open_project),
@@ -101,6 +103,8 @@ class OccamExecution(QObject):
     def sync_actions(self):
         busy = self.busy
         self.window.target_selector.setEnabled(not busy)
+        self.window.topology_action.setEnabled(self.controller is not None and not busy)
+        self.window.generate_pgm_action.setEnabled(self.controller is not None and not busy)
         self.open_action.setEnabled(not busy)
         self.build_action.setEnabled(not busy)
         modified = self.editor.document().isModified()
@@ -167,7 +171,9 @@ class OccamExecution(QObject):
 
     def can_close(self):
         if self.busy:
-            QMessageBox.information(self.window, "Projeto OCCAM", "Aguarde ou use Stop.")
+            self.window.statusBar().showMessage(
+                "Aguarde a execução ou use Stop antes de fechar.", 5000
+            )
             return False
         if not self.editor.document().isModified():
             return True
@@ -216,6 +222,35 @@ class OccamExecution(QObject):
             self.report_error(error)
             return False
 
+    def select_configuration(self, name):
+        if self.controller is None or self.busy:
+            raise ValueError("Abra um projeto OCCAM e aguarde o término da operação.")
+        project = self.controller.project
+        previous = project.configuration
+        configuration = project.select_configuration(name)
+        if configuration != previous:
+            self.controller.last_success = None
+        self.console.appendPlainText(f"Configuração OCCONF: {configuration}")
+        self.window.statusBar().showMessage(f"PGM do projeto: {configuration}", 5000)
+        self.sync_actions()
+
+    def uses_generated_host_pgm(self):
+        if self.controller is None:
+            return False
+        project = self.controller.project
+        components = self.window.canvas.snapshot()["components"]
+        networks = [item for item in components if item["kind"] == "TransputerNetwork"]
+        if len(networks) != 1:
+            return False
+        name = networks[0]["properties"]["ConfigurationFile"].strip()
+        if not name or Path(name).as_posix() != project.configuration:
+            return False
+        try:
+            expected = self.window.host_pgm(components, project)
+            return project.file(project.configuration).read_bytes() == expected.encode("utf-8")
+        except (OSError, ValueError):
+            return False
+
     def report_error(self, error):
         self.window.console.appendPlainText(str(error))
         self.window.output_dock.show()
@@ -224,15 +259,15 @@ class OccamExecution(QObject):
     def start(self, operation):
         if self.busy or (operation == "run" and self.editor.document().isModified()):
             return
-        if any(item.kind in TOPOLOGY_SCHEMA for item in self.window.canvas.items):
-            if operation == "run" and self.window.target_selector.currentIndex() == 0:
-                self.run_virtual()
-                return
-            if operation == "run":
+        if operation == "run" and any(item.kind in TOPOLOGY_SCHEMA for item in self.window.canvas.items):
+            if self.window.target_selector.currentIndex() != 0:
                 self.report_error(
                     "O runtime atual executa projetos OCCAM T425 e ainda não recebe "
                     "a topologia Transputer deste formulário."
                 )
+                return
+            if not self.uses_generated_host_pgm():
+                self.run_virtual()
                 return
         if self.controller is None and not self.open_project():
             return

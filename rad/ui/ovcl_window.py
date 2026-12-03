@@ -2,8 +2,9 @@ from pathlib import Path
 import sys
 
 from project.files import atomic_bytes
+from project.model import ROOT
 from rad.components.factory import ComponentFactory
-from rad.components.topology import topology_summary, virtual_topology_manifest
+from rad.components.topology import generate_host_pgm, topology_summary, virtual_topology_manifest
 
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QIcon, QAction
@@ -173,6 +174,15 @@ class OVCLWindow(CompactWindow):
         menu.addAction("Verificar topologia Transputer", self.show_topology)
         menu.addAction("Exportar ligações da VM T425…", self.export_virtual_topology)
 
+        self.topology_action = menu.addAction(
+            "Aplicar PGM da topologia ao projeto", self.apply_topology_configuration
+        )
+        self.topology_action.setEnabled(False)
+        self.generate_pgm_action = menu.addAction(
+            "Gerar PGM da topologia", self.generate_topology_configuration
+        )
+        self.generate_pgm_action.setEnabled(False)
+
         self.catalog_action.setChecked(True)
 
     def switch_catalog(self, extended):
@@ -221,6 +231,44 @@ class OVCLWindow(CompactWindow):
             5000
         )
 
+
+    @staticmethod
+    def host_pgm(components, project):
+        template = (ROOT / "examples/hello/hello.pgm").read_text(encoding="utf-8")
+        return generate_host_pgm(components, template, project.module, project.entry_procedure)
+
+    def generate_topology_configuration(self):
+        session = self.occam_execution
+        if session.controller is None or session.busy:
+            return
+        project = session.controller.project
+        components = [self.canvas.item_data(item) for item in self.canvas.items]
+        try:
+            content = self.host_pgm(components, project)
+            network = next(item for item in components if item["kind"] == "TransputerNetwork")
+            name = network["properties"]["ConfigurationFile"].strip()
+            if not name:
+                raise ValueError("Informe o novo caminho .pgm em ConfigurationFile.")
+            configuration = project.write_generated_configuration(name, content)
+            session.select_configuration(configuration)
+        except (OSError, ValueError, RuntimeError) as error:
+            session.report_error(error)
+
+    def apply_topology_configuration(self):
+        components = [self.canvas.item_data(item) for item in self.canvas.items]
+        try:
+            _, problems = topology_summary(components)
+            if problems:
+                raise ValueError("\n".join(problems))
+            networks = [item for item in components if item["kind"] == "TransputerNetwork"]
+            if len(networks) != 1:
+                raise ValueError("O formulário precisa conter uma TransputerNetwork.")
+            configuration = networks[0]["properties"]["ConfigurationFile"].strip()
+            if not configuration:
+                raise ValueError("Preencha ConfigurationFile com o caminho do PGM no projeto.")
+            self.occam_execution.select_configuration(configuration)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.occam_execution.report_error(error)
 
     def show_topology(self):
         components = [self.canvas.item_data(item) for item in self.canvas.items]

@@ -306,6 +306,22 @@ Portas desconectadas e o Link0 reservado ao host ficam sem contadores.
 O teste `OVCL_LINKMONITOR_PORTS=PASS` confere os dois painéis usando
 a transmissão do Link1 do nó raiz para o Link2 do segundo nó.
 
+## PGM HOSTIO gerado pelo Designer
+
+Abra ou crie um projeto OCCAM, insira um T425 e uma TransputerNetwork
+e informe um novo caminho relativo `.pgm` em `ConfigurationFile`.
+Use **Gerar PGM da topologia** para gerar a configuração HOSTIO e
+selecioná-la no projeto. **Aplicar PGM da topologia ao projeto**
+seleciona um arquivo existente. Use **Build** para salvar o fonte e
+compilar com a configuração selecionada. Com o PGM HOSTIO da topologia
+de um nó, **Run** no alvo virtual usa o T425-SIM.
+
+No Mac com a instalação homologada, execute
+`./tools/validate_occam_macos.command --generated-pgm`. A verificação
+confirma que o OCCONF usou o PGM gerado e que a imagem recém-compilada
+imprimiu `Hello world...`. Os marcadores esperados são
+`OVCL_PGM_OCCONF=PASS` e `OVCL_PGM_HELLO=PASS`.
+
 ## Pendências
 
 - Estender a telemetria física às demais portas quando o backend expuser contadores por porta.

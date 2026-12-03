@@ -225,6 +225,36 @@ class Project:
         for key, value in data.items():
             if key not in ['format', 'version']: setattr(self, key, value)
 
+    def select_configuration(self, name):
+        candidate = Path(name)
+        if candidate.is_absolute() or ".." in candidate.parts:
+            raise ValueError('Indique um PGM relativo à pasta do projeto.')
+        path = self.file(candidate)
+        if path.suffix.lower() != '.pgm' or path not in self.source_files():
+            raise ValueError('O PGM precisa existir entre os arquivos do projeto.')
+        configuration = path.relative_to(self.root).as_posix()
+        if configuration != self.configuration:
+            self._commit({**self.data(), 'configuration': configuration}, {})
+        return configuration
+
+    def write_generated_configuration(self, name, content):
+        candidate = Path(name)
+        if (candidate.is_absolute() or ".." in candidate.parts
+                or ".ovb" in candidate.parts or candidate.suffix.lower() != ".pgm"):
+            raise ValueError('Informe um caminho .pgm relativo à pasta do projeto.')
+        path = self.root / candidate
+        self.file(candidate)
+        payload = content.encode("utf-8")
+        with project_lock(self):
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise ValueError('Escolha um novo arquivo .pgm.')
+            if path.exists():
+                if path.read_bytes() != payload:
+                    raise ValueError('O PGM já existe com outro conteúdo. Escolha outro nome.')
+            else:
+                atomic_bytes(path, payload)
+        return candidate.as_posix()
+
     def configuration_for(self, new_source, new_entry=None):
         old = Path(self.source).stem
         new = Path(new_source).stem
