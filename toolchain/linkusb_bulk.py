@@ -48,6 +48,7 @@ class BulkLink:
             "exit": ([pointer], None),
             "open_device_with_vid_pid": ([pointer, word, word], pointer),
             "close": ([pointer], None),
+            "set_configuration": ([pointer, c.c_int], c.c_int),
             "claim_interface": ([pointer, c.c_int], c.c_int),
             "release_interface": ([pointer, c.c_int], c.c_int),
             "reset_device": ([pointer], c.c_int),
@@ -104,6 +105,14 @@ class BulkLink:
                 "ports": self.port_counters,
             })
 
+    def usb_configuration(self):
+        value = (c.c_uint8 * 1)()
+        size = self.usb.libusb_control_transfer(self.device, 0x80, 8, 0, 0, value, 1, 1000)
+        self.check(size, "Leitura GET_CONFIGURATION")
+        if size != 1:
+            raise OSError(f"GET_CONFIGURATION incompleto no Link{self.port}: {size}/1 byte.")
+        return value[0]
+
     def __enter__(self):
         self.check(self.usb.libusb_init(c.byref(self.context)), "Inicialização USB")
         try:
@@ -111,6 +120,9 @@ class BulkLink:
             if not self.device:
                 raise OSError("Não foi possível abrir o LinkUSB Bulk 1209:4250.")
             if self.claim_interface:
+                if self.usb_configuration() == 0:
+                    self.check(self.usb.libusb_set_configuration(self.device, 1), "Seleção da configuração USB 1")
+                    print(f"LINKUSB_BULK_USB_CONFIGURATION=1 Link{self.port}", flush=True)
                 self.check(self.usb.libusb_claim_interface(self.device, self.port), "Abertura da interface USB")
         except BaseException:
             if self.device:
@@ -357,6 +369,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path, nargs="?")
     parser.add_argument("--inspect", action="store_true", help="ler B2/B4 sem enviar dados de boot")
+    parser.add_argument("--claim-interface", action="store_true",
+                        help="reservar a interface Bulk durante a inspeção")
     parser.add_argument("--reset-usb", action="store_true", help="reinicializar o adaptador no barramento USB antes da inspeção")
     parser.add_argument("--no-reset", action="store_true",
                         help="enviar o boot sem acionar RESET e exigir ACK físico por B4")
@@ -371,6 +385,8 @@ def main():
         parser.error("Use --inspect ou informe uma imagem de boot.")
     if args.no_reset and args.inspect:
         parser.error("--no-reset requer uma imagem de boot.")
+    if args.claim_interface and not args.inspect:
+        parser.error("--claim-interface requer --inspect.")
     if args.reset_usb and not args.inspect:
         parser.error("--reset-usb requer --inspect.")
     signal.signal(signal.SIGTERM, interrupt)
@@ -381,7 +397,12 @@ def main():
                 with BulkLink(args.port, None, claim_interface=False) as link:
                     link.reset_usb()
                 time.sleep(1)
-            with BulkLink(args.port, None, claim_interface=False) as link:
+            with BulkLink(args.port, None, claim_interface=args.claim_interface) as link:
+                try:
+                    config = link.usb_configuration()
+                    print(f"LINKUSB_BULK_GET_CONFIGURATION={config}", flush=True)
+                except OSError as error:
+                    print(f"LINKUSB_BULK_GET_CONFIGURATION=UNAVAILABLE — {error}", file=sys.stderr, flush=True)
                 try:
                     pins = f"0x{link.pin_status():02x}"
                 except OSError as error:

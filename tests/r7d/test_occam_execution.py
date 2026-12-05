@@ -109,6 +109,33 @@ def validate_boot_without_reset():
     link.write.assert_not_called()
 
 
+def validate_usb_configuration_before_claim():
+    for initial, claim in ((0, True), (1, True), (0, False)):
+        usb = Mock()
+        usb.libusb_init.return_value = 0
+        usb.libusb_open_device_with_vid_pid.return_value = 1
+        usb.libusb_set_configuration.return_value = 0
+        usb.libusb_claim_interface.return_value = 0
+
+        def get_configuration(_device, request_type, request, value, index, buffer, size, _timeout):
+            assert (request_type, request, value, index, size) == (0x80, 8, 0, 0, 1)
+            buffer[0] = initial
+            return 1
+
+        usb.libusb_control_transfer.side_effect = get_configuration
+        with patch("toolchain.linkusb_bulk.load_libusb", return_value=usb):
+            with BulkLink(1, None, claim_interface=claim):
+                pass
+        if claim and initial == 0:
+            usb.libusb_set_configuration.assert_called_once_with(1, 1)
+            names = [record[0] for record in usb.method_calls]
+            assert names.index("libusb_set_configuration") < names.index("libusb_claim_interface")
+        else:
+            usb.libusb_set_configuration.assert_not_called()
+        if not claim:
+            usb.libusb_claim_interface.assert_not_called()
+
+
 def validate_bulk_failure_event():
     with TemporaryDirectory() as folder:
         report = Path(folder) / "linkusb.json"
@@ -118,6 +145,8 @@ def validate_bulk_failure_event():
         usb.libusb_init.return_value = 0
         usb.libusb_open_device_with_vid_pid.return_value = 1
         usb.libusb_claim_interface.return_value = 0
+        usb.libusb_control_transfer.return_value = 1
+        usb.libusb_set_configuration.return_value = 0
         with (
             patch.dict(os.environ, {"T425_LINKUSB_TELEMETRY_FILE": str(report)}),
             patch.object(sys, "argv", ["linkusb_bulk", str(image)]),
@@ -198,6 +227,7 @@ def main():
     validate_b4_retry_after_first_byte()
     validate_boot_without_reset()
     validate_short_boot_blocks()
+    validate_usb_configuration_before_claim()
     validate_bulk_failure_event()
     app = QApplication.instance() or QApplication([])
     window = OVCLWindow()
