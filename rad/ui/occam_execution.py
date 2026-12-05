@@ -7,13 +7,14 @@ import re
 import tempfile
 
 from PySide6.QtCore import QObject, QProcess, QTimer
+from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 from project.files import atomic_bytes, project_lock
 from project.model import Project
 from rad.components.topology import TOPOLOGY_SCHEMA, virtual_topology_inputs
 from toolchain.controller import Controller, ProjectBusy, StaleImage, State
-from toolchain.linkusb_bulk import USB_BULK
+from toolchain.linkusb_bulk import ENDPOINTS, USB_BULK
 
 
 class OccamExecution(QObject):
@@ -37,13 +38,14 @@ class OccamExecution(QObject):
         self.run_statistics = None
         self.linkusb_telemetry = None
         self.linkusb_final = False
+        window._linkusb_runtime_timer.stop()
         self.virtual_registers = {}
         self.virtual_links = {}
         self.virtual_boot_node = ""
         window.target_selector.setItemText(0, "Virtual — T425-SIM")
         window.target_selector.addItem("Físico — LinkUSB")
         window.target_selector.addItem("Físico — LinkUSB Bulk")
-        window.target_selector.currentIndexChanged.connect(self.refresh_telemetry)
+        window.target_selector.currentIndexChanged.connect(self.target_changed)
         window.canvas.added.connect(self.refresh_monitor)
         window.canvas.history_changed.connect(self.refresh_telemetry)
 
@@ -52,6 +54,14 @@ class OccamExecution(QObject):
         self.build_action = menu.addAction("Compilar projeto", self.build)
         self.run_action = menu.addAction("Executar projeto", self.run)
         self.stop_action = menu.addAction("Cancelar operação", self.stop)
+        self.bulk_port_menu = menu.addMenu("Porta LinkUSB Bulk")
+        self.bulk_ports = QActionGroup(self)
+        for port in range(len(ENDPOINTS)):
+            action = self.bulk_port_menu.addAction(f"Link{port}")
+            action.setCheckable(True)
+            action.setData(port)
+            self.bulk_ports.addAction(action)
+            action.setChecked(port == 0)
 
         debug_menu = window.menuBar().addMenu("Depuração VM")
         self.debug_start = debug_menu.addAction("Iniciar pausado…", self.start_debug)
@@ -103,6 +113,7 @@ class OccamExecution(QObject):
     def sync_actions(self):
         busy = self.busy
         self.window.target_selector.setEnabled(not busy)
+        self.bulk_port_menu.setEnabled(not busy and self.window.target_selector.currentIndex() == 2)
         self.window.topology_action.setEnabled(self.controller is not None and not busy)
         self.window.generate_pgm_action.setEnabled(self.controller is not None and not busy)
         self.open_action.setEnabled(not busy)
@@ -284,7 +295,11 @@ class OccamExecution(QObject):
             if operation == "run" and self.window.target_selector.currentIndex() == 1:
                 self.controller.run(physical=True)
             elif operation == "run" and self.window.target_selector.currentIndex() == 2:
-                self.controller.run(physical=USB_BULK)
+                port = self.bulk_ports.checkedAction().data()
+                if port:
+                    self.controller.run(physical=USB_BULK, port=port)
+                else:
+                    self.controller.run(physical=USB_BULK)
             else:
                 getattr(self.controller, operation)()
         except (ProjectBusy, StaleImage, OSError, ValueError) as error:
@@ -595,32 +610,49 @@ class OccamExecution(QObject):
                 links[node_ids[node], port] = {"tx": tx, "rx": rx, "ack": ack}
         return links
 
+    def target_changed(self):
+        self.sync_actions()
+        self.refresh_telemetry()
+
     def refresh_telemetry(self):
         for item in self.window.canvas.items:
-            if item.kind in ("CoreDebugger", "LinkMonitor"):
+            if item.kind in ("CoreDebugger", "LinkMonitor", "LinkUSB"):
                 self.refresh_monitor(item)
 
+    def current_usb_telemetry(self):
+        target = self.window.target_selector.currentIndex()
+        usb = self.linkusb_telemetry
+        if usb and target in (1, 2) and (("port" in usb) == (target == 2)):
+            return usb
+        return None
+
     def refresh_monitor(self, item):
-        if item.kind == "LinkMonitor":
+        if item.kind == "LinkUSB":
+            usb = self.current_usb_telemetry()
+            if usb:
+                self.window.update_linkusb_telemetry(
+                    item, usb["status"], usb["bytes_sent"], usb["bytes_received"],
+                )
+            else:
+                self.window.update_linkusb_telemetry(item)
+        elif item.kind == "LinkMonitor":
             node = item.properties.get("NodeID")
             port = item.properties.get("LinkIndex", 0)
             if self.window.target_selector.currentIndex() in (1, 2):
-                usb = self.linkusb_telemetry
-                if usb and (node or port != usb.get("port", 0)
-                            or ("port" in usb) != (self.window.target_selector.currentIndex() == 2)):
-                    usb = None
-                if usb and (usb["status"] == "CONNECTED" or usb["bytes_sent"] or usb["bytes_received"]):
-                    if self.linkusb_final:
-                        scope = "LinkUSB · Totais da execução"
-                    elif usb["status"] == "CONNECTED":
-                        scope = "LinkUSB · Conectado"
-                    else:
-                        scope = "LinkUSB · Desconectado"
-                    item.control.set_run_statistics(
-                        {"tx": usb["bytes_sent"], "rx": usb["bytes_received"]}, scope,
-                    )
-                else:
-                    item.control.set_run_statistics(None)
+                usb = self.current_usb_telemetry() if not node else None
+                statistics = None
+                if usb:
+                    statistics = usb.get("ports", {}).get(str(port))
+                    if port == usb.get("port", 0):
+                        statistics = {
+                            **(statistics or {}),
+                            "tx": usb["bytes_sent"], "rx": usb["bytes_received"],
+                        }
+                scope = "LinkUSB · Totais da execução" if self.linkusb_final else (
+                    "LinkUSB · Conectado" if usb and usb["status"] == "CONNECTED"
+                    else "LinkUSB · Desconectado"
+                )
+                item.control.set_run_statistics(statistics, scope)
             elif self.virtual_registers:
                 node = node or self.virtual_boot_node
                 item.control.set_run_statistics(self.virtual_links.get((node, port)), f"{node} · Link{port}")
@@ -637,6 +669,18 @@ class OccamExecution(QObject):
         self.linkusb_telemetry = None
         self.linkusb_final = False
         self.refresh_telemetry()
+
+    def deliver_linkusb_event(self, entry):
+        name, port = entry["name"], entry["port"]
+        details = entry.get("message", "")
+        if name == "OnReceive":
+            details = f'{entry["count"]} bytes'
+        self.console.appendPlainText(f"LinkUSB Link{port} {name} {details}".rstrip())
+        for item in self.window.canvas.items:
+            if item.kind == "LinkUSB" and item.properties.get("Enabled", True):
+                item.control.link_event.emit({
+                    **entry, "component": item.name, "procedure": item.events.get(name, ""),
+                })
 
     def poll(self):
         if self.controller is None:
@@ -660,6 +704,9 @@ class OccamExecution(QObject):
                     self.linkusb_telemetry = event["telemetry"]
                     self.linkusb_final = False
                     self.refresh_telemetry()
+            elif kind == "linkusb_event":
+                if event["directory"] == str(self.controller.active_directory):
+                    self.deliver_linkusb_event(event["entry"])
             elif kind == "done":
                 result = event["result"]
                 stages = result.get("stages", ())

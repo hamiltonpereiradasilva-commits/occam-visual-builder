@@ -5,7 +5,7 @@ The LinkMonitor can display final counters supplied by the execution controller.
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, Signal
 
 from PySide6.QtWidgets import (
     QWidget,
@@ -31,6 +31,10 @@ TRANSPUTER_NONVISUAL_KINDS = (
 )
 
 
+class LinkUSBControl(NonVisualControl):
+    link_event = Signal(dict)
+
+
 def make_constructor(kind):
 
     if kind not in TRANSPUTER_NONVISUAL_KINDS:
@@ -46,7 +50,8 @@ def make_constructor(kind):
             / (kind + ".svg")
         )
 
-        return NonVisualControl(
+        control_class = LinkUSBControl if kind == "LinkUSB" else NonVisualControl
+        return control_class(
             parent,
             kind=kind,
             icon_path=icon,

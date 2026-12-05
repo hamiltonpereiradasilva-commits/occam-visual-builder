@@ -4,7 +4,7 @@ from pathlib import Path
 from queue import Queue
 import codecs, datetime, fcntl, json, os, re, subprocess, sys, threading, time, uuid, traceback
 from project.model import ROOT, RUNTIME, RUNTIME_SHA256, atomic_json, sha
-from toolchain.linkusb_bulk import USB_BULK
+from toolchain.linkusb_bulk import ENDPOINTS, USB_BULK
 
 class State(str, Enum):
     IDLE = 'IDLE'
@@ -34,8 +34,16 @@ def read_linkusb_telemetry(path):
         return None
     report = {'bytes_sent': sent, 'bytes_received': received, 'status': status, 'report': str(path)}
     port = reading.get('port')
-    if type(port) is int and port in (0, 1):
+    if type(port) is int and 0 <= port < len(ENDPOINTS):
         report['port'] = port
+    ports = reading.get('ports')
+    if isinstance(ports, dict):
+        report['ports'] = {
+            key: record for key, record in ports.items()
+            if key in {str(index) for index in range(len(ENDPOINTS))}
+            and isinstance(record, dict) and record.keys() == {'tx', 'rx', 'ack'}
+            and all(type(value) is int and value >= 0 for value in record.values())
+        }
     return report
 
 class Controller:
@@ -80,14 +88,14 @@ class Controller:
         if not self.busy: self.set_state(State.IDLE)
         self.persist()
 
-    def _start(self, operation, *, physical=False):
+    def _start(self, operation, *, physical=False, port=0):
         if self.busy: raise ProjectBusy('Já há uma execução neste projeto.')
         self.cancel_event.clear()
         self.cancel_requested_utc = None
         self.active_directory = None
         self.started = time.monotonic()
         self.current_stage = ''
-        self.worker = threading.Thread(target=self._execute, args=(operation, physical), daemon=True)
+        self.worker = threading.Thread(target=self._execute, args=(operation, physical, port), daemon=True)
         self.set_state(State.BUILDING if operation == 'build' else State.RUNNING)
         self.worker.start()
 
@@ -108,14 +116,16 @@ class Controller:
             raise StaleImage('A imagem está desatualizada ou foi alterada. Compile novamente.')
         return image
 
-    def run(self, *, physical=False):
+    def run(self, *, physical=False, port=0):
+        if type(port) is not int or not 0 <= port < len(ENDPOINTS) or (port and physical != USB_BULK):
+            raise ValueError("A seleção de porta requer LinkUSB Bulk e uma porta válida.")
         if self.busy: raise ProjectBusy('Já há uma execução neste projeto.')
         try: self.verified_image()
         except Exception:
             self.set_state(State.RUN_FAILED)
             self.persist()
             raise
-        self._start('run', physical=physical)
+        self._start('run', physical=physical, port=port)
 
     def stop(self):
         # The worker terminates only the Popen instance owned by this task.
@@ -144,7 +154,7 @@ class Controller:
             raise ProjectBusy('Outro processo está usando o build deste projeto.')
         return stream
 
-    def _execute(self, operation, physical=False):
+    def _execute(self, operation, physical=False, port=0):
         lock = None
         run_dir = None
         outcome = {'operation': operation, 'stages': [], 'status': 'FAILED'}
@@ -191,7 +201,7 @@ class Controller:
                 if self.cancel_event.is_set(): raise InterruptedError('Execução cancelada.')
                 result = self._stage(
                     run_dir, stage, args, work, product, timeout,
-                    physical=physical if stage == 'RUN' else False,
+                    physical=physical if stage == 'RUN' else False, port=port,
                 )
                 outcome['stages'].append(result)
                 atomic_json(run_dir / 'result.json', outcome)
@@ -233,7 +243,7 @@ class Controller:
             self.current_stage = ''
             self.emit('done', result=outcome)
 
-    def _stage(self, directory, stage, arguments, cwd, product, timeout, *, physical=False):
+    def _stage(self, directory, stage, arguments, cwd, product, timeout, *, physical=False, port=0):
         if sha(RUNTIME) != RUNTIME_SHA256: raise ValueError('Runtime não aprovado.')
         target = cwd / product if product else None
         if target and target.exists(): raise ValueError('Artefato já existia antes da etapa.')
@@ -253,6 +263,8 @@ class Controller:
             if physical == USB_BULK:
                 env['PYTHONPATH'] = str(ROOT)
                 command = [sys.executable, '-m', 'toolchain.linkusb_bulk', *arguments]
+                if port:
+                    command.extend(['--port', str(port)])
         self.current_stage = stage
         self.emit('stage', stage=stage, command=command)
         start = time.monotonic()
@@ -284,12 +296,37 @@ class Controller:
         for reader in readers: reader.start()
         cancelled = timed_out = False
         last_usb = None
+        usb_events_path = usb_report.with_name('linkusb.events.jsonl') if physical == USB_BULK else None
+        usb_events = []
+        event_offset = 0
+
+        def collect_usb_events():
+            nonlocal event_offset
+            if usb_events_path is None:
+                return
+            try:
+                with usb_events_path.open('rb') as stream:
+                    stream.seek(event_offset)
+                    for line in stream:
+                        if not line.endswith(b'\n'):
+                            break
+                        event_offset += len(line)
+                        try:
+                            entry = json.loads(line)
+                        except ValueError:
+                            continue
+                        usb_events.append(entry)
+                        self.emit('linkusb_event', directory=str(directory), entry=entry)
+            except FileNotFoundError:
+                return
+
         while process.poll() is None:
             if usb_report is not None:
                 reading = read_linkusb_telemetry(usb_report)
                 if reading is not None and reading != last_usb:
                     self.emit('linkusb', directory=str(directory), telemetry=reading)
                     last_usb = reading
+            collect_usb_events()
             cancelled = self.cancel_event.is_set()
             timed_out = time.monotonic() - start > timeout
             if cancelled or timed_out:
@@ -301,6 +338,9 @@ class Controller:
                 break
             time.sleep(.05)
         code = process.wait()
+        collect_usb_events()
+        if usb_events:
+            result['linkusb_events'] = usb_events
         for reader in readers: reader.join()
         stdout = paths['stdout'].read_text(errors='replace')
         stderr = paths['stderr'].read_text(errors='replace')

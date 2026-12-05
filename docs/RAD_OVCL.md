@@ -320,9 +320,37 @@ No Mac com a instalação homologada, execute
 `./tools/validate_occam_macos.command --generated-pgm`. A verificação
 confirma que o OCCONF usou o PGM gerado e que a imagem recém-compilada
 imprimiu `Hello world...`. Os marcadores esperados são
-`OVCL_PGM_OCCONF=PASS` e `OVCL_PGM_HELLO=PASS`.
+`OVCL_PGM_OCCONF=PASS` e `OVCL_PGM_HELLO=PASS`. Os dois passaram no Mac no commit
+`79f5aad`.
 
-## Pendências
+## Portas físicas e eventos LinkUSB Bulk
 
-- Estender a telemetria física às demais portas quando o backend expuser contadores por porta.
-- Homologar os eventos do LinkUSB.
+Selecione **Físico — LinkUSB Bulk** e escolha **Execução OCCAM →
+Porta LinkUSB Bulk → Link0/Link1**. Conecte o alvo na porta escolhida
+antes do Run. A seleção inicial é Link0. O backend legado mantém a
+configuração anterior.
+
+Configure `LinkIndex` como 0 ou 1 no LinkMonitor e deixe `NodeID` vazio.
+A porta usada no Run mostra os bytes Bulk enviados e recebidos. Com
+firmware F271/B4, o adaptador também fornece o total de ACKs físicos
+recebidos e os contadores USB da outra porta. Os valores B4 são
+diferenças a partir da leitura após RESET e aparecem após o boot e ao
+final da execução. Uma amostra indisponível aparece como **—**.
+
+O componente LinkUSB mostra status e bytes no Inspetor. O backend
+registra `OnConnect` após abrir a interface, `OnReceive` para cada
+transferência Bulk IN com bytes, `OnError` em falha e `OnDisconnect`
+ao liberar a interface. A OVCL exibe os eventos em **Build / Output**
+e emite o sinal Qt `link_event` em cada componente LinkUSB habilitado.
+O evento inclui o nome do procedimento configurado, quando houver.
+Esse nome é metadado do evento. A execução OCCAM segue o programa
+compilado e o protocolo HOSTIO.
+
+Com o transputer conectado ao Link0 no Mac, execute
+`./tools/validate_occam_macos.command --physical-bulk`. Para testar
+o Link1, conecte o transputer nessa porta e execute a variante
+`--physical-bulk-link1`. O teste espera `OVCL_LINKUSB_PHYSICAL=PASS`
+e `OVCL_LINKUSB_EVENTS=PASS`. `OVCL_LINKUSB_B4_PORTS=PASS` confirma
+contadores nas duas portas. `OVCL_LINKUSB_B4_PORTS=UNAVAILABLE` indica
+que o firmware não forneceu todas as leituras esperadas. O relatório
+da execução inclui `logs/linkusb.json` e `logs/linkusb.events.jsonl`.

@@ -17,12 +17,18 @@ elif [[ "${1:-}" == "--distributed" ]]; then
 elif [[ "${1:-}" == "--physical" || "${1:-}" == "--physical-bulk" ]]; then
     mode=("$1")
     shift
-elif [[ "${1:-}" == "--physical-bulk-run-only" ]]; then
+elif [[ "${1:-}" == "--physical-bulk-link1" ]]; then
+    mode=(--physical-bulk --linkusb-port 1)
+    shift
+elif [[ "${1:-}" == "--physical-bulk-run-only" || "${1:-}" == "--physical-bulk-link1-run-only" ]]; then
     if [[ -z "${2:-}" ]]; then
         printf 'Informe o caminho do project.occam.json do Build anterior.\n' >&2
         exit 2
     fi
     mode=(--physical-bulk --reuse-build)
+    if [[ "$1" == "--physical-bulk-link1-run-only" ]]; then
+        mode+=(--linkusb-port 1)
+    fi
     reused_project=$2
     shift 2
 fi

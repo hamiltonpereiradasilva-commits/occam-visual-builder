@@ -183,10 +183,35 @@ def validate_physical_monitor(monitor, result):
     report = Path(usb["report"])
     if usb != read_linkusb_telemetry(report):
         raise RuntimeError(f"O resultado do controlador diverge do relatório LinkUSB {report}.")
-    expected = {"TXCount": usb["bytes_sent"], "RXCount": usb["bytes_received"], "ACKCount": None}
+    selected = usb.get("ports", {}).get(str(usb.get("port", 0)), {})
+    expected = {"TXCount": usb["bytes_sent"], "RXCount": usb["bytes_received"],
+                "ACKCount": selected.get("ack")}
     if monitor.telemetry() != expected or monitor.backend_status != "LinkUSB · Totais da execução":
         raise RuntimeError(f"LinkMonitor diverge dos contadores físicos. Veja {report}")
     print(f"OVCL_LINKUSB_PHYSICAL_MONITOR=PASS (TX={usb['bytes_sent']}, RX={usb['bytes_received']})")
+
+
+def validate_bulk_events(entries, peer_monitor, result, port):
+    stage = result["stages"][0]
+    usb = stage["linkusb"]
+    events = stage.get("linkusb_events", [])
+    delivered = [{key: value for key, value in entry.items() if key not in ("component", "procedure")}
+                 for entry in entries]
+    names = [event["name"] for event in events]
+    if (delivered != events or not names or names[0] != "OnConnect"
+            or names[-1] != "OnDisconnect" or set(names[1:-1]) != {"OnReceive"}
+            or any(event["port"] != port for event in events)
+            or sum(event["count"] for event in events if event["name"] == "OnReceive") != usb["bytes_received"]):
+        raise RuntimeError("Eventos LinkUSB incompletos, fora de ordem ou divergentes do tráfego.")
+    print("OVCL_LINKUSB_EVENTS=PASS")
+    peer = usb.get("ports", {}).get(str(1 - port))
+    if peer is None or str(port) not in usb.get("ports", {}):
+        print("OVCL_LINKUSB_B4_PORTS=UNAVAILABLE", flush=True)
+        return
+    expected = {"TXCount": peer["tx"], "RXCount": peer["rx"], "ACKCount": peer["ack"]}
+    if peer_monitor.telemetry() != expected:
+        raise RuntimeError("O LinkMonitor da segunda porta diverge do relatório B4.")
+    print("OVCL_LINKUSB_B4_PORTS=PASS")
 
 
 def main():
@@ -201,7 +226,10 @@ def main():
     mode.add_argument("--physical", action="store_true")
     mode.add_argument("--physical-bulk", action="store_true")
     parser.add_argument("--reuse-build", action="store_true")
+    parser.add_argument("--linkusb-port", type=int, choices=(0, 1), default=0)
     args = parser.parse_args()
+    if args.linkusb_port and not args.physical_bulk:
+        parser.error("--linkusb-port requer --physical-bulk.")
     if args.reuse_build and not args.physical_bulk:
         parser.error("--reuse-build requer --physical-bulk.")
     marker = "OVCL_OCCAM_NATIVE_STOP" if args.stop_only else "OVCL_OCCAM_NATIVE"
@@ -269,9 +297,16 @@ def main():
                 validate_distributed_run(app, execution, args.report_dir, errors)
                 print(f"Relatórios em {args.report_dir}")
                 return 0
-            monitor = window.canvas.add_component("LinkMonitor", 24, 24).control
+            monitor = window.canvas.add_component("LinkMonitor", 24, 24)
             if args.physical_bulk:
                 window.target_selector.setCurrentIndex(2)
+                execution.bulk_ports.actions()[args.linkusb_port].trigger()
+                monitor.update_properties({"LinkIndex": args.linkusb_port})
+                peer = window.canvas.add_component("LinkMonitor", 24, 144)
+                peer.update_properties({"LinkIndex": 1 - args.linkusb_port})
+                linkusb = window.canvas.add_component("LinkUSB", 200, 24)
+                entries = []
+                linkusb.control.link_event.connect(entries.append)
             elif args.physical:
                 window.target_selector.setCurrentIndex(1)
             print("Executando pelo botão Run da RAD/OVCL…", flush=True)
@@ -285,10 +320,12 @@ def main():
             if args.physical or args.physical_bulk:
                 if args.physical_bulk and result["stages"][0]["environment"]["T425_VM09_BACKEND"] != "USB_BULK":
                     raise RuntimeError("O Run físico não acionou o backend LinkUSB Bulk.")
-                validate_physical_monitor(monitor, result)
+                validate_physical_monitor(monitor.control, result)
+                if args.physical_bulk:
+                    validate_bulk_events(entries, peer.control, result, args.linkusb_port)
             else:
                 stderr = Path(result["stages"][0]["logs"]["stderr"]["path"])
-                validate_link_monitor(monitor, stderr)
+                validate_link_monitor(monitor.control, stderr)
             print(f"{marker}=PASS")
             print(f"Relatórios em {args.report_dir}")
         finally:

@@ -4,6 +4,7 @@ import argparse
 import ctypes as c
 from ctypes.util import find_library
 import hashlib
+import json
 import os
 from pathlib import Path
 import signal
@@ -65,6 +66,28 @@ class BulkLink:
         self.device = None
         self.sent = self.received = 0
         self.pending = bytearray()
+        self.baseline = {}
+        self.port_counters = {}
+
+    def event(self, name, **details):
+        if self.report:
+            append_linkusb_event(self.report, name, self.port, **details)
+
+    def sample_ports(self, *, baseline=False):
+        for port in range(len(ENDPOINTS)) if baseline else self.baseline:
+            try:
+                status = self.b4_status(port)
+            except (OSError, ValueError):
+                self.port_counters.pop(port, None)
+                continue
+            if baseline:
+                self.baseline[port] = status
+            else:
+                before = self.baseline[port]
+                self.port_counters[port] = {
+                    key: (status[field] - before[field]) & 0xffffffff
+                    for key, field in (("tx", "usb_out"), ("rx", "usb_in"), ("ack", "ack_rx"))
+                }
 
     def check(self, code, operation):
         if code < 0:
@@ -77,6 +100,7 @@ class BulkLink:
             atomic_json(self.report, {
                 "status": status, "bytes_sent": self.sent, "bytes_received": self.received,
                 "port": self.port,
+                "ports": self.port_counters,
             })
 
     def __enter__(self):
@@ -94,12 +118,20 @@ class BulkLink:
             raise
         return self
 
-    def __exit__(self, *_):
-        if self.claim_interface:
-            self.usb.libusb_release_interface(self.device, self.port)
-        self.usb.libusb_close(self.device)
-        self.usb.libusb_exit(self.context)
+    def __exit__(self, _kind, error, _traceback):
+        try:
+            if self.report:
+                if error is not None:
+                    self.event("OnError", message=str(error))
+                if not isinstance(error, (InterruptedError, KeyboardInterrupt)):
+                    self.sample_ports()
+        finally:
+            if self.claim_interface:
+                self.usb.libusb_release_interface(self.device, self.port)
+            self.usb.libusb_close(self.device)
+            self.usb.libusb_exit(self.context)
         self.publish("UNBOUND")
+        self.event("OnDisconnect")
 
     def reset(self):
         def mask(value):
@@ -136,20 +168,23 @@ class BulkLink:
             self.check(code, "Reinicialização USB")
             print("LINKUSB_BULK_USB_RESET=PASS", flush=True)
 
-    def b4_status(self):
+    def b4_status(self, port=None):
+        port = self.port if port is None else port
         data = (c.c_uint8 * 56)()
-        result = self.usb.libusb_control_transfer(self.device, 0xC0, 0xB4, 0, self.port, data, len(data), 1000)
+        result = self.usb.libusb_control_transfer(self.device, 0xC0, 0xB4, 0, port, data, len(data), 1000)
         if result == -9:  # LIBUSB_ERROR_PIPE on firmware without B4.
-            raise B4Unavailable(f"Leitura B4 no Link{self.port}: LIBUSB_ERROR_PIPE")
+            raise B4Unavailable(f"Leitura B4 no Link{port}: LIBUSB_ERROR_PIPE")
         self.check(result, "Leitura B4")
-        if result != len(data) or bytes(data[:6]) != b"F271\x01" + bytes([self.port]):
+        if result != len(data) or bytes(data[:6]) != b"F271\x01" + bytes([port]):
             raise ValueError("Resposta B4 incompatível com o formato F271.")
         flags = data[6]
         usb_out, _, phy_tx, ack_rx = struct.unpack_from("<4I", data, 8)
+        usb_in, = struct.unpack_from("<I", data, 36)
         tx_queue, rx_queue = struct.unpack_from("<2H", data, 40)
         return {
             "tx_waiting_ack": int(bool(flags & 2)),
             "usb_out": usb_out,
+            "usb_in": usb_in,
             "phy_tx": phy_tx,
             "ack_rx": ack_rx,
             "tx_queue": tx_queue,
@@ -217,12 +252,19 @@ class BulkLink:
             )
             self.pending.extend(buffer[:transferred.value])
             self.received += transferred.value
+            if transferred.value:
+                self.event("OnReceive", count=transferred.value)
             if code == -7 and len(self.pending) >= size:  # LIBUSB_ERROR_TIMEOUT with enough data
                 break
             self.check(code, "Bulk IN")
         data = bytes(self.pending[:size])
         del self.pending[:size]
         return data
+
+
+def append_linkusb_event(report, name, port, **details):
+    with report.with_name("linkusb.events.jsonl").open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({"name": name, "port": port, **details}) + "\n")
 
 
 def serve_console(link):
@@ -288,13 +330,15 @@ def main():
     parser.add_argument("--inspect", action="store_true", help="ler B2/B4 sem enviar dados de boot")
     parser.add_argument("--reset-usb", action="store_true", help="reinicializar o adaptador no barramento USB antes da inspeção")
     parser.add_argument("--port", type=int, choices=range(len(ENDPOINTS)), default=0)
-    report = os.environ.get("T425_LINKUSB_TELEMETRY_FILE")
+    report_path = os.environ.get("T425_LINKUSB_TELEMETRY_FILE")
+    report = Path(report_path) if report_path else None
     args = parser.parse_args()
     if args.inspect == (args.image is not None):
         parser.error("Use --inspect ou informe uma imagem de boot.")
     if args.reset_usb and not args.inspect:
         parser.error("--reset-usb requer --inspect.")
     signal.signal(signal.SIGTERM, interrupt)
+    link = None
     try:
         if args.inspect:
             if args.reset_usb:
@@ -312,19 +356,27 @@ def main():
         image = args.image.read_bytes()
         if not image or image[0] < 2 or len(image) <= image[0]:
             raise ValueError("Imagem de boot INMOS ausente ou truncada.")
-        with BulkLink(args.port, Path(report) if report else None) as link:
+        with BulkLink(args.port, report) as link:
+            link.event("OnConnect")
             link.publish("CONNECTED")
             print(f"LINKUSB_BULK_CONNECTED Link{args.port}", flush=True)
             print(f"LINKUSB_BULK_IMAGE bytes={len(image)} sha256={hashlib.sha256(image).hexdigest()}", flush=True)
             phase = "RESET"
             try:
                 link.reset()
+                if report:
+                    link.sample_ports(baseline=True)
                 phase = "BOOT"
                 link.write_boot(image)
+                link.sample_ports()
                 link.publish("CONNECTED")
                 print(f"LINKUSB_BULK_BOOT bytes={len(image)}", flush=True)
                 phase = "HOSTIO"
                 code = serve_console(link)
+                if code:
+                    link.event("OnError", message=f"HOSTIO encerrou com código {code}.")
+            except InterruptedError:
+                raise
             except (OSError, ValueError):
                 try:
                     pins = f"0x{link.pin_status():02x}"
@@ -335,6 +387,8 @@ def main():
                 report_b4(link)
                 raise
     except (OSError, ValueError, KeyboardInterrupt) as error:
+        if report and link is None and not args.inspect:
+            append_linkusb_event(report, "OnError", args.port, message=str(error))
         print(f"LINKUSB_BULK=FAIL — {error}", file=sys.stderr)
         return 1
     print(f"LINKUSB_BULK={'PASS' if code == 0 else 'FAIL'} (exit with {code})", flush=True)

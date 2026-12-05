@@ -1,7 +1,10 @@
 """Test RAD/OVCL execution controls without a local INMOS installation."""
 
+import json
+import os
 from pathlib import Path
 from queue import Queue
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -12,7 +15,62 @@ from PySide6.QtWidgets import QApplication
 from project.model import Project, sha
 from rad.ui.ovcl_window import OVCLWindow
 from toolchain.controller import Controller, StaleImage, State
-from toolchain.linkusb_bulk import USB_BULK
+from toolchain.linkusb_bulk import BulkLink, USB_BULK, main as bulk_main
+
+
+def validate_b4_counters():
+    link = BulkLink.__new__(BulkLink)
+    link.port = 0
+    link.device = None
+    link.baseline = {}
+    link.port_counters = {}
+    samples = {
+        0: [0xfffffffe, 100, 4],
+        1: [50, 20, 3],
+    }
+
+    def control_transfer(_device, request, code, value, port, data, size, _timeout):
+        assert (request, code, value, size) == (0xC0, 0xB4, 0, 56)
+        data[:6] = b"F271" + bytes([1, port])
+        for offset, counter in zip((8, 36, 20), samples[port]):
+            data[offset:offset + 4] = struct.pack("<I", counter)
+        return size
+
+    link.usb = Mock()
+    link.usb.libusb_control_transfer.side_effect = control_transfer
+    link.sample_ports(baseline=True)
+    samples.update({0: [2, 103, 8], 1: [50, 21, 3]})
+    link.sample_ports()
+    assert link.port_counters == {
+        0: {"tx": 4, "rx": 3, "ack": 4}, 1: {"tx": 0, "rx": 1, "ack": 0}
+    }
+
+
+def validate_bulk_failure_event():
+    with TemporaryDirectory() as folder:
+        report = Path(folder) / "linkusb.json"
+        image = report.with_name("test.btl")
+        image.write_bytes(b"\x02abc")
+        usb = Mock()
+        usb.libusb_init.return_value = 0
+        usb.libusb_open_device_with_vid_pid.return_value = 1
+        usb.libusb_claim_interface.return_value = 0
+        with (
+            patch.dict(os.environ, {"T425_LINKUSB_TELEMETRY_FILE": str(report)}),
+            patch.object(sys, "argv", ["linkusb_bulk", str(image)]),
+            patch("toolchain.linkusb_bulk.signal.signal"),
+            patch("toolchain.linkusb_bulk.load_libusb", return_value=usb),
+            patch.object(BulkLink, "reset", side_effect=TimeoutError("reset timeout")),
+            patch.object(BulkLink, "pin_status", return_value=0),
+            patch.object(BulkLink, "b4_status", side_effect=OSError("B4 unavailable")),
+        ):
+            assert bulk_main() == 1
+        events = [json.loads(line) for line in report.with_name("linkusb.events.jsonl").read_text().splitlines()]
+        assert [event["name"] for event in events] == ["OnConnect", "OnError", "OnDisconnect"]
+        assert events[1]["message"] == "reset timeout"
+        assert json.loads(report.read_text())["status"] == "UNBOUND"
+        usb.libusb_release_interface.assert_called_once_with(1, 0)
+        usb.libusb_close.assert_called_once_with(1)
 
 
 def validate_bulk_routing():
@@ -23,18 +81,29 @@ def validate_bulk_routing():
         controller = Controller(project)
         execution.controller = controller
         window.target_selector.setCurrentIndex(2)
+        execution.bulk_ports.actions()[1].trigger()
+        item = window.canvas.add_component("LinkUSB", 160, 24)
+        item.events["OnReceive"] = "read.data"
+        received = []
+        item.control.link_event.connect(received.append)
         image = project.root / "hello-new.btl"
         image.touch()
         popen = subprocess.Popen
         child = (
             "import json, os, pathlib; "
-            "pathlib.Path(os.environ['T425_LINKUSB_TELEMETRY_FILE']).write_text("
-            "json.dumps(dict(status='UNBOUND', bytes_sent=20, bytes_received=12, port=0))); "
+            "report = pathlib.Path(os.environ['T425_LINKUSB_TELEMETRY_FILE']); "
+            "report.write_text(json.dumps(dict(status='UNBOUND', bytes_sent=20, "
+            "bytes_received=12, port=1, ports={'0': dict(tx=0, rx=1, ack=0), "
+            "'1': dict(tx=20, rx=12, ack=20)}))); "
+            "events = [dict(name='OnConnect', port=1), dict(name='OnReceive', port=1, count=12), "
+            "dict(name='OnDisconnect', port=1)]; "
+            "report.with_name('linkusb.events.jsonl').write_text("
+            "''.join(json.dumps(event) + '\\n' for event in events)); "
             "print('LINKUSB_BULK=PASS (exit with 0)')"
         )
 
         def start_process(command, **options):
-            assert command == [sys.executable, "-m", "toolchain.linkusb_bulk", image.name]
+            assert command == [sys.executable, "-m", "toolchain.linkusb_bulk", image.name, "--port", "1"]
             assert options["env"]["T425_VM09_BACKEND"] == USB_BULK
             return popen([sys.executable, "-c", child], **options)
 
@@ -48,13 +117,22 @@ def validate_bulk_routing():
             execution.toolbar_actions["Run"].trigger()
             controller.wait(timeout=5)
             assert controller.last_result["status"] == "SUCCESS", controller.last_result
-        monitor = window.canvas.add_component("LinkMonitor", 24, 24).control
+        monitor0 = window.canvas.add_component("LinkMonitor", 24, 24)
+        monitor1 = window.canvas.add_component("LinkMonitor", 24, 150)
+        monitor1.update_properties({"LinkIndex": 1})
         execution.poll()
-        assert monitor.telemetry() == {"TXCount": 20, "RXCount": 12, "ACKCount": None}
+        assert monitor0.control.telemetry() == {"TXCount": 0, "RXCount": 1, "ACKCount": 0}
+        assert monitor1.control.telemetry() == {"TXCount": 20, "RXCount": 12, "ACKCount": 20}
+        assert [entry["name"] for entry in received] == ["OnConnect", "OnReceive", "OnDisconnect"]
+        assert received[1]["procedure"] == "read.data" and received[1]["count"] == 12
+        assert window._component_property_values(item)["BytesReceived"] == "12"
+        assert window._component_property_values(item)["Status"] == "UNBOUND"
     assert window.close()
 
 
 def main():
+    validate_b4_counters()
+    validate_bulk_failure_event()
     app = QApplication.instance() or QApplication([])
     window = OVCLWindow()
     execution = window.occam_execution
