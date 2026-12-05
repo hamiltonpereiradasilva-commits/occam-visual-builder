@@ -1,23 +1,22 @@
-"""Open a Qt window for the physical two-target LinkUSB validation."""
+"""Physical LinkUSB Hello monitor embedded in the RAD workspace."""
 
-import argparse
-from pathlib import Path
 import re
 import sys
 
-from PySide6.QtCore import QProcess
+from PySide6.QtCore import QProcess, Signal
+
+from project.model import ROOT
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QGroupBox, QHBoxLayout, QLabel, QPlainTextEdit,
-    QPushButton, QVBoxLayout,
+    QGroupBox, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
 
-class LinkUSBWindow(QDialog):
-    def __init__(self, image):
-        super().__init__()
-        self.image = image.resolve()
-        self.setWindowTitle("RAD/OVCL — LinkUSB e dois T425-SIM")
-        self.resize(760, 460)
+class LinkUSBDualPanel(QWidget):
+    completed = Signal()
+    running = False
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
         layout = QVBoxLayout(self)
         self.bridge = QLabel()
         layout.addWidget(self.bridge)
@@ -40,19 +39,18 @@ class LinkUSBWindow(QDialog):
 
         self.log = QPlainTextEdit(readOnly=True)
         layout.addWidget(self.log)
-        self.start_button = QPushButton("Executar nos dois T425")
-        self.start_button.clicked.connect(self.start)
-        layout.addWidget(self.start_button)
         self.bridge.setText("LinkUSB Bulk 1209:4250 · aguardando execução")
         self.process = QProcess(self)
+        self.process.setWorkingDirectory(str(ROOT))
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyReadStandardOutput.connect(self.read_output)
         self.process.finished.connect(self.process_finished)
         self.process.errorOccurred.connect(self.process_error)
         self.pending = bytearray()
 
-    def start(self):
-        self.start_button.setEnabled(False)
+    def start(self, image):
+        self.running = True
+        self.cancelled = False
         self.pending.clear()
         self.log.clear()
         self.bridge.setText("LinkUSB Bulk 1209:4250 · abrindo interfaces USB")
@@ -60,7 +58,7 @@ class LinkUSBWindow(QDialog):
             status.setText("Aguardando LinkUSB")
             console.clear()
         self.process.start(sys.executable, [
-            "-u", "-m", "tools.validate_linkusb_two_targets", str(self.image),
+            "-u", "-m", "tools.validate_linkusb_two_targets", str(image),
         ])
 
     def read_output(self):
@@ -96,37 +94,20 @@ class LinkUSBWindow(QDialog):
             self.pending.clear()
         passed = code == 0 and exit_status == QProcess.ExitStatus.NormalExit
         result = "dois T425 aprovados" if passed else "execução incompleta · consulte o log"
+        if self.cancelled:
+            result = "execução cancelada"
         self.bridge.setText(f"LinkUSB Bulk · {result}")
         for status in self.status:
             if status.text() in {"Aguardando LinkUSB", "Executando"}:
                 status.setText("Sem resultado")
-        self.start_button.setEnabled(True)
+        self.running = False
+        self.completed.emit()
 
     def process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
             self.log.appendPlainText(self.process.errorString())
             self.process_finished(1, QProcess.ExitStatus.CrashExit)
 
-    def closeEvent(self, event):
-        if self.process.state() != QProcess.ProcessState.NotRunning:
-            event.ignore()
-        else:
-            super().closeEvent(event)
-
-    def reject(self):
-        if self.process.state() == QProcess.ProcessState.NotRunning:
-            super().reject()
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("image", type=Path)
-    args = parser.parse_args()
-    app = QApplication([sys.argv[0]])
-    window = LinkUSBWindow(args.image)
-    window.show()
-    return app.exec()
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    def stop(self):
+        self.cancelled = True
+        self.process.kill()

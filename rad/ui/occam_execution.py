@@ -1,5 +1,6 @@
 """Build and run an OCCAM project using the existing INMOS controller."""
 
+from contextlib import ExitStack
 import os
 from pathlib import Path
 from queue import Empty
@@ -12,6 +13,7 @@ from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 from project.files import atomic_bytes, project_lock
 from project.model import Project
+from rad.ui.linkusb_dual import LinkUSBDualPanel
 from rad.components.topology import TOPOLOGY_SCHEMA, virtual_topology_inputs
 from toolchain.controller import Controller, ProjectBusy, StaleImage, State
 from toolchain.linkusb_bulk import ENDPOINTS, USB_BULK
@@ -45,6 +47,13 @@ class OccamExecution(QObject):
         window.target_selector.setItemText(0, "Virtual — T425-SIM")
         window.target_selector.addItem("Físico — LinkUSB")
         window.target_selector.addItem("Físico — LinkUSB Bulk")
+        self.dual_target = window.target_selector.count()
+        window.target_selector.addItem("Físico — LinkUSB Bulk · dois T425 (Hello)")
+        self.dual_panel = LinkUSBDualPanel(window.workspace)
+        self.dual_tab = window.workspace.addTab(self.dual_panel, "LinkUSB · dois T425")
+        window.workspace.setTabVisible(self.dual_tab, False)
+        self.dual_lock = ExitStack()
+        self.dual_panel.completed.connect(self.finish_dual)
         window.target_selector.currentIndexChanged.connect(self.target_changed)
         window.canvas.added.connect(self.refresh_monitor)
         window.canvas.history_changed.connect(self.refresh_telemetry)
@@ -106,7 +115,7 @@ class OccamExecution(QObject):
 
     @property
     def busy(self):
-        return self.virtual_process is not None or (
+        return self.dual_panel.running or self.virtual_process is not None or (
             self.controller is not None and self.controller.busy
         )
 
@@ -292,7 +301,9 @@ class OccamExecution(QObject):
             self.refresh_telemetry()
             self.update_monitors(None)
         try:
-            if operation == "run" and self.window.target_selector.currentIndex() == 1:
+            if operation == "run" and self.window.target_selector.currentIndex() == self.dual_target:
+                self.run_dual()
+            elif operation == "run" and self.window.target_selector.currentIndex() == 1:
                 self.controller.run(physical=True)
             elif operation == "run" and self.window.target_selector.currentIndex() == 2:
                 port = self.bulk_ports.checkedAction().data()
@@ -313,8 +324,22 @@ class OccamExecution(QObject):
     def run(self):
         self.start("run")
 
+    def run_dual(self):
+        with ExitStack() as lock:
+            lock.enter_context(project_lock(self.controller.project))
+            image = self.controller.verified_image()
+            self.dual_lock = lock.pop_all()
+        self.window.workspace.setCurrentWidget(self.dual_panel)
+        self.dual_panel.start(image)
+
+    def finish_dual(self):
+        self.dual_lock.close()
+        self.sync_actions()
+
     def stop(self):
-        if self.virtual_process is not None:
+        if self.dual_panel.running:
+            self.dual_panel.stop()
+        elif self.virtual_process is not None:
             self.virtual_process.setProperty("cancelled", True)
             self.virtual_process.kill()
         elif self.busy:
@@ -611,6 +636,10 @@ class OccamExecution(QObject):
         return links
 
     def target_changed(self):
+        dual = self.window.target_selector.currentIndex() == self.dual_target
+        self.window.workspace.setTabVisible(self.dual_tab, dual)
+        if dual:
+            self.window.workspace.setCurrentWidget(self.dual_panel)
         self.sync_actions()
         self.refresh_telemetry()
 

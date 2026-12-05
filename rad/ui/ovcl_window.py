@@ -1,8 +1,9 @@
+import argparse
 from pathlib import Path
 import sys
 
 from project.files import atomic_bytes
-from project.model import ROOT
+from project.model import Project, ROOT
 from rad.components.factory import ComponentFactory
 from rad.components.topology import generate_host_pgm, topology_summary, virtual_topology_manifest
 
@@ -456,7 +457,11 @@ def test_ovcl(window):
 
 def main():
 
-    app = QApplication(sys.argv)
+    parser = argparse.ArgumentParser(description="Visual OCCAM Builder 6.0 — OVCL RAD")
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--linkusb-dual-project", type=Path, metavar="PROJECT")
+    options = parser.parse_args()
+    app = QApplication([sys.argv[0]])
 
     app.setStyle("Fusion")
     app.setApplicationName("Visual OCCAM Builder")
@@ -472,7 +477,16 @@ def main():
     window = OVCLWindow()
     window.show()
 
-    if "--self-test" in sys.argv:
+    if options.linkusb_dual_project is not None:
+        execution = window.occam_execution
+        try:
+            execution.load_project(Project.open(options.linkusb_dual_project))
+        except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as error:
+            execution.report_error(error)
+            return 1
+        window.target_selector.setCurrentIndex(execution.dual_target)
+
+    if options.self_test:
 
         app.processEvents()
 
