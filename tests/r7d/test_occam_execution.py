@@ -1,5 +1,6 @@
 """Test RAD/OVCL execution controls without a local INMOS installation."""
 
+import ctypes as c
 import json
 import os
 from pathlib import Path
@@ -136,6 +137,25 @@ def validate_usb_configuration_before_claim():
             usb.libusb_claim_interface.assert_not_called()
 
 
+def validate_usb_claim_with_cached_configuration():
+    usb = Mock()
+    usb.libusb_error_name.return_value = b"LIBUSB_ERROR_PIPE"
+    usb.libusb_control_transfer.return_value = -9
+    usb.libusb_claim_interface.return_value = 0
+
+    def cached_configuration(_device, config):
+        c.cast(config, c.POINTER(c.c_int))[0] = 1
+        return 0
+
+    usb.libusb_get_configuration.side_effect = cached_configuration
+    with patch("toolchain.linkusb_bulk.load_libusb", return_value=usb):
+        link = BulkLink(1, None)
+    link.device = 1
+    link.claim_bulk_interface()
+    usb.libusb_claim_interface.assert_called_once_with(1, 1)
+    usb.libusb_set_configuration.assert_not_called()
+
+
 def validate_bulk_failure_event():
     with TemporaryDirectory() as folder:
         report = Path(folder) / "linkusb.json"
@@ -231,6 +251,7 @@ def main():
     validate_boot_without_reset()
     validate_short_boot_blocks()
     validate_usb_configuration_before_claim()
+    validate_usb_claim_with_cached_configuration()
     validate_bulk_failure_event()
     app = QApplication.instance() or QApplication([])
     window = OVCLWindow()

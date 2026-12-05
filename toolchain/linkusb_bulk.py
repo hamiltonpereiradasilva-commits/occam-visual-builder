@@ -50,6 +50,7 @@ class BulkLink:
             "exit": ([pointer], None),
             "open_device_with_vid_pid": ([pointer, word, word], pointer),
             "close": ([pointer], None),
+            "get_configuration": ([pointer, c.POINTER(c.c_int)], c.c_int),
             "set_configuration": ([pointer, c.c_int], c.c_int),
             "claim_interface": ([pointer, c.c_int], c.c_int),
             "release_interface": ([pointer, c.c_int], c.c_int),
@@ -115,6 +116,26 @@ class BulkLink:
             raise OSError(f"GET_CONFIGURATION incompleto no Link{self.port}: {size}/1 byte.")
         return value[0]
 
+    def claim_bulk_interface(self):
+        try:
+            config = self.usb_configuration()
+        except OSError as error:
+            cached = c.c_int()
+            code = self.usb.libusb_get_configuration(self.device, c.byref(cached))
+            if code != 0 or cached.value != 1:
+                raise
+            try:
+                self.check(self.usb.libusb_claim_interface(self.device, self.port), "Abertura da interface USB")
+            except OSError as claim_error:
+                raise OSError(f"{error}; {claim_error}") from claim_error
+            print(f"LINKUSB_BULK_USB_CONFIGURATION=CACHED_1 Link{self.port}", flush=True)
+            return
+
+        if config == 0:
+            self.check(self.usb.libusb_set_configuration(self.device, 1), "Seleção da configuração USB 1")
+            print(f"LINKUSB_BULK_USB_CONFIGURATION=1 Link{self.port}", flush=True)
+        self.check(self.usb.libusb_claim_interface(self.device, self.port), "Abertura da interface USB")
+
     def __enter__(self):
         self.check(self.usb.libusb_init(c.byref(self.context)), "Inicialização USB")
         try:
@@ -123,10 +144,7 @@ class BulkLink:
                 vendor, product = self.usb_id
                 raise OSError(f"Não foi possível abrir o dispositivo USB {vendor:04x}:{product:04x}.")
             if self.claim_interface:
-                if self.usb_configuration() == 0:
-                    self.check(self.usb.libusb_set_configuration(self.device, 1), "Seleção da configuração USB 1")
-                    print(f"LINKUSB_BULK_USB_CONFIGURATION=1 Link{self.port}", flush=True)
-                self.check(self.usb.libusb_claim_interface(self.device, self.port), "Abertura da interface USB")
+                self.claim_bulk_interface()
         except BaseException:
             if self.device:
                 self.usb.libusb_close(self.device)
