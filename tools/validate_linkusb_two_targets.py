@@ -1,0 +1,89 @@
+"""Boot the same Hello on two T425-SIM targets through one LinkUSB Bulk."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+import sys
+from threading import Barrier, Lock
+
+from toolchain.linkusb_bulk import BulkLink, report_b4, serve_console
+
+
+class BenchLink(BulkLink):
+    def __init__(self, port, control_lock, **options):
+        super().__init__(port, None, **options)
+        self.control_lock = control_lock
+
+    def b4_status(self, port=None):
+        # Share EP0 between the two workers without overlapping control requests.
+        with self.control_lock:
+            return super().b4_status(port)
+
+
+def run_hello(link, image, start):
+    streams = {1: BytesIO(), 2: BytesIO()}
+    start.wait()
+    error = None
+    try:
+        link.write_boot(image, require_ack=True, block_size=1)
+        code = serve_console(link, streams=streams)
+        if code != 0 or b"Hello world..." not in streams[1].getvalue():
+            raise ValueError(f"HOSTIO encerrou com código {code} ou sem a saída do Hello.")
+    except (OSError, ValueError) as failure:
+        error = str(failure)
+    return tuple(stream.getvalue() for stream in streams.values()), error
+
+
+def validate(image):
+    control_lock = Lock()
+    with BenchLink(0, control_lock) as link0:
+        link1 = BenchLink(1, control_lock, claim_interface=False)
+        link1.usb, link1.device = link0.usb, link0.device
+        link1.check(link1.usb.libusb_claim_interface(link1.device, 1), "Abertura da segunda interface USB")
+        try:
+            for link in (link0, link1):
+                status = link.b4_status()
+                if (not status["started"] or status["tx_waiting_ack"] or status["data_pending"]
+                        or status["tx_queue"] or status["rx_queue"]
+                        or status["usb_out"] or status["usb_in"]):
+                    raise ValueError(f"Link{link.port} não está em estado inicial. Desligue e religue as três placas juntas.")
+            print("LINKUSB_DUAL_RESET=SKIPPED Link0 Link1", flush=True)
+            start = Barrier(2)
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                runs = [executor.submit(run_hello, link, image, start) for link in (link0, link1)]
+                results = [run.result() for run in runs]
+            for link, (streams, error) in zip((link0, link1), results):
+                for name, output in zip(("stdout", "stderr"), streams):
+                    if output:
+                        print(f"Link{link.port} HOSTIO {name}: {output.decode(errors='replace').rstrip()}")
+                if error is None:
+                    print(f"LINKUSB_DUAL_LINK{link.port}=PASS boot_ack={len(image)} hostio_exit=0")
+                else:
+                    print(f"LINKUSB_DUAL_LINK{link.port}=FAIL — {error}", file=sys.stderr)
+                    report_b4(link)
+            return all(error is None for _, error in results)
+        finally:
+            link1.usb.libusb_release_interface(link1.device, 1)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", type=Path)
+    args = parser.parse_args()
+    try:
+        image = args.image.read_bytes()
+        if not image or not 2 <= image[0] < len(image):
+            raise ValueError("Imagem de boot INMOS ausente ou truncada.")
+        print(f"LINKUSB_DUAL_IMAGE bytes={len(image)} sha256={sha256(image).hexdigest()}", flush=True)
+        successful = validate(image)
+    except (OSError, ValueError) as error:
+        print(f"LINKUSB_DUAL=FAIL — {error}", file=sys.stderr)
+        return 1
+    print(f"LINKUSB_DUAL={'PASS' if successful else 'FAIL'}", flush=True)
+    return 0 if successful else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

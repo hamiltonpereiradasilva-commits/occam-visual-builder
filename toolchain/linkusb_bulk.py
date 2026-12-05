@@ -333,8 +333,9 @@ def append_linkusb_event(report, name, port, **details):
         stream.write(json.dumps({"name": name, "port": port, **details}) + "\n")
 
 
-def serve_console(link):
-    streams = {1: sys.stdout.buffer, 2: sys.stderr.buffer}
+def serve_console(link, *, streams=None):
+    if streams is None:
+        streams = {1: sys.stdout.buffer, 2: sys.stderr.buffer}
     while True:
         length, = struct.unpack("<H", link.read(2))
         if not 2 <= length <= MAX_HOSTIO_BODY or length % 2:
