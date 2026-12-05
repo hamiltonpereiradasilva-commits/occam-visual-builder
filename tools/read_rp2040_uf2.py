@@ -42,7 +42,7 @@ class PicoBoot(BulkLink):
         self.check(self.usb.libusb_bulk_transfer(
             self.device, endpoint, buffer, len(buffer), c.byref(count), 3000,
         ), f"Leitura BOOTSEL, endpoint 0x{endpoint:02x}")
-        if count.value != expected:
+        if expected is not None and count.value != expected:
             raise OSError(f"Transferência BOOTSEL incompleta: {count.value}/{expected} bytes.")
 
     def read(self, address, length):
@@ -53,7 +53,9 @@ class PicoBoot(BulkLink):
         self.transfer(self.out_endpoint, (c.c_uint8 * len(command)).from_buffer_copy(command), len(command))
         buffer = (c.c_uint8 * length)()
         self.transfer(self.in_endpoint, buffer, length)
-        self.transfer(self.out_endpoint, (c.c_uint8 * 1)(), 0)
+        # Match picotool: send a one-byte OUT buffer for the read handshake.
+        # libusb can report that byte as transferred even though it is not data.
+        self.transfer(self.out_endpoint, (c.c_uint8 * 1)(), None)
         return bytes(buffer)
 
 
