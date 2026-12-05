@@ -31,13 +31,18 @@ def validate_b4_counters():
 
     def control_transfer(_device, request, code, value, port, data, size, _timeout):
         assert (request, code, value, size) == (0xC0, 0xB4, 0, 56)
-        data[:6] = b"F271" + bytes([1, port])
+        data[:7] = b"F271" + bytes([1, port, 5])
+        data[24:36] = struct.pack("<3I", 7, 8, 9)
+        data[44:52] = struct.pack("<2I", 11, 1)
         for offset, counter in zip((8, 36, 20), samples[port]):
             data[offset:offset + 4] = struct.pack("<I", counter)
         return size
 
     link.usb = Mock()
     link.usb.libusb_control_transfer.side_effect = control_transfer
+    reading = link.b4_status(1)
+    assert reading["started"] == reading["data_pending"] == reading["tx_ready"] == 1
+    assert (reading["phy_rx"], reading["ack_tx"], reading["rx_enqueued"], reading["malformed_words"]) == (7, 8, 9, 11)
     link.sample_ports(baseline=True)
     samples.update({0: [2, 103, 8], 1: [50, 21, 3]})
     link.sample_ports()

@@ -179,17 +179,26 @@ class BulkLink:
         if result != len(data) or bytes(data[:6]) != b"F271\x01" + bytes([port]):
             raise ValueError("Resposta B4 incompatível com o formato F271.")
         flags = data[6]
-        usb_out, _, phy_tx, ack_rx = struct.unpack_from("<4I", data, 8)
-        usb_in, = struct.unpack_from("<I", data, 36)
-        tx_queue, rx_queue = struct.unpack_from("<2H", data, 40)
+        usb_out, tx_enqueued, phy_tx, ack_rx, phy_rx, ack_tx, rx_enqueued, usb_in = struct.unpack_from(
+            "<8I", data, 8,
+        )
+        tx_queue, rx_queue, malformed_words, tx_ready = struct.unpack_from("<2H2I", data, 40)
         return {
+            "started": int(bool(flags & 1)),
             "tx_waiting_ack": int(bool(flags & 2)),
+            "data_pending": int(bool(flags & 4)),
             "usb_out": usb_out,
             "usb_in": usb_in,
+            "tx_enqueued": tx_enqueued,
+            "rx_enqueued": rx_enqueued,
             "phy_tx": phy_tx,
+            "phy_rx": phy_rx,
             "ack_rx": ack_rx,
+            "ack_tx": ack_tx,
             "tx_queue": tx_queue,
             "rx_queue": rx_queue,
+            "malformed_words": malformed_words,
+            "tx_ready": tx_ready,
         }
 
     def write(self, data):
