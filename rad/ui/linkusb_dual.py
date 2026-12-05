@@ -47,6 +47,7 @@ class LinkUSBDualPanel(QWidget):
         self.process.finished.connect(self.process_finished)
         self.process.errorOccurred.connect(self.process_error)
         self.pending = bytearray()
+        self.can_rearm = False
 
     def start(self, image):
         self.running = True
@@ -58,9 +59,11 @@ class LinkUSBDualPanel(QWidget):
         for status, console in zip(self.status, self.hostio):
             status.setText("Aguardando LinkUSB")
             console.clear()
-        self.process.start(sys.executable, [
-            "-u", "-m", "tools.validate_linkusb_two_targets", str(image),
-        ])
+        arguments = ["-u", "-m", "tools.validate_linkusb_two_targets", str(image)]
+        if sys.platform == "darwin" and self.can_rearm:
+            arguments.append("--rearm")
+        self.process.start(sys.executable, arguments)
+        self.can_rearm = False
 
     def read_output(self):
         self.pending.extend(bytes(self.process.readAllStandardOutput()))
@@ -75,6 +78,8 @@ class LinkUSBDualPanel(QWidget):
             self.bridge.setText("LinkUSB conectado · boot simultâneo sem RESET")
             for status in self.status:
                 status.setText("Executando")
+        if line == "LINKUSB_DUAL_REARM=START":
+            self.bridge.setText("LinkUSB ocioso · rearmando os dois T425 pelo USB")
         if line == "LINKUSB_DUAL_REARM=REQUIRED":
             self.rearm_required = True
         result = re.fullmatch(r"LINKUSB_DUAL_LINK([01])=PASS boot_ack=(\d+) hostio_exit=(\d+)", line)
@@ -105,6 +110,7 @@ class LinkUSBDualPanel(QWidget):
         for status in self.status:
             if status.text() in {"Aguardando LinkUSB", "Executando"}:
                 status.setText("Sem resultado")
+        self.can_rearm = passed and not self.cancelled
         self.running = False
         self.completed.emit()
 
