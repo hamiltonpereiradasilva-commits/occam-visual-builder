@@ -99,6 +99,8 @@ def main():
     edit(pasted_link, SourceNode="Unknown")
     assert any("nó inexistente" in problem for problem in overview()[1])
 
+    edit(canvas.items[4], NetworkMode="PHYSICAL")
+    assert any("Rede física" in line for line in overview()[0])
     saved = canvas.snapshot()
     with TemporaryDirectory() as folder:
         path = Path(folder) / "topology.ovcl.json"

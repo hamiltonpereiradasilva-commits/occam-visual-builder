@@ -1,6 +1,10 @@
-from rad.components.factory import ComponentFactory
-from rad.components.topology import topology_summary
+from pathlib import Path
 import sys
+
+from project.files import atomic_bytes
+from project.model import ROOT
+from rad.components.factory import ComponentFactory
+from rad.components.topology import generate_host_pgm, topology_summary, virtual_topology_manifest
 
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QIcon, QAction
@@ -8,12 +12,13 @@ from PySide6.QtWidgets import (
     QApplication, QWidget, QHBoxLayout,
     QVBoxLayout, QScrollArea, QToolButton,
     QDialog, QLabel, QTableWidget,
-    QTableWidgetItem, QDialogButtonBox, QMessageBox,
+    QTableWidgetItem, QDialogButtonBox, QFileDialog, QMessageBox,
 )
 
 from rad.ui import main_window as base
 from rad.ui.compact_window import CompactWindow
 from rad.ui.advanced_window import self_test
+from rad.ui.occam_execution import OccamExecution
 
 from rad.components.registry import (
     CATEGORIES, REGISTRY
@@ -31,6 +36,12 @@ install_form_inspector(CompactWindow)
 class OVCLWindow(CompactWindow):
 
     def __init__(self):
+        app = QApplication.instance()
+        if sys.platform == "darwin" and app.platformName() == "offscreen":
+            font = app.font()
+            if font.family() == "Sans Serif":
+                font.setFamily("Helvetica Neue")
+                app.setFont(font)
         super().__init__()
 
         self.catalog_buttons = {}
@@ -41,6 +52,13 @@ class OVCLWindow(CompactWindow):
         )
 
         self.install_catalog()
+        self.occam_execution = OccamExecution(self)
+
+    def closeEvent(self, event):
+        if self.occam_execution.can_close():
+            super().closeEvent(event)
+        else:
+            event.ignore()
 
     def install_catalog(self):
 
@@ -154,6 +172,16 @@ class OVCLWindow(CompactWindow):
 
         menu.addAction(self.catalog_action)
         menu.addAction("Verificar topologia Transputer", self.show_topology)
+        menu.addAction("Exportar ligações da VM T425…", self.export_virtual_topology)
+
+        self.topology_action = menu.addAction(
+            "Aplicar PGM da topologia ao projeto", self.apply_topology_configuration
+        )
+        self.topology_action.setEnabled(False)
+        self.generate_pgm_action = menu.addAction(
+            "Gerar PGM da topologia", self.generate_topology_configuration
+        )
+        self.generate_pgm_action.setEnabled(False)
 
         self.catalog_action.setChecked(True)
 
@@ -204,6 +232,44 @@ class OVCLWindow(CompactWindow):
         )
 
 
+    @staticmethod
+    def host_pgm(components, project):
+        template = (ROOT / "examples/hello/hello.pgm").read_text(encoding="utf-8")
+        return generate_host_pgm(components, template, project.module, project.entry_procedure)
+
+    def generate_topology_configuration(self):
+        session = self.occam_execution
+        if session.controller is None or session.busy:
+            return
+        project = session.controller.project
+        components = [self.canvas.item_data(item) for item in self.canvas.items]
+        try:
+            content = self.host_pgm(components, project)
+            network = next(item for item in components if item["kind"] == "TransputerNetwork")
+            name = network["properties"]["ConfigurationFile"].strip()
+            if not name:
+                raise ValueError("Informe o novo caminho .pgm em ConfigurationFile.")
+            configuration = project.write_generated_configuration(name, content)
+            session.select_configuration(configuration)
+        except (OSError, ValueError, RuntimeError) as error:
+            session.report_error(error)
+
+    def apply_topology_configuration(self):
+        components = [self.canvas.item_data(item) for item in self.canvas.items]
+        try:
+            _, problems = topology_summary(components)
+            if problems:
+                raise ValueError("\n".join(problems))
+            networks = [item for item in components if item["kind"] == "TransputerNetwork"]
+            if len(networks) != 1:
+                raise ValueError("O formulário precisa conter uma TransputerNetwork.")
+            configuration = networks[0]["properties"]["ConfigurationFile"].strip()
+            if not configuration:
+                raise ValueError("Preencha ConfigurationFile com o caminho do PGM no projeto.")
+            self.occam_execution.select_configuration(configuration)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.occam_execution.report_error(error)
+
     def show_topology(self):
         components = [self.canvas.item_data(item) for item in self.canvas.items]
         lines, problems = topology_summary(components)
@@ -217,6 +283,25 @@ class OVCLWindow(CompactWindow):
         elif lines:
             dialog.setInformativeText("Referências e portas sem conflitos.")
         dialog.exec()
+
+    def export_virtual_topology(self):
+        try:
+            manifest = virtual_topology_manifest(self.canvas.snapshot()["components"])
+        except ValueError as error:
+            QMessageBox.warning(self, "Topologia virtual", str(error))
+            return
+
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Exportar ligações da VM T425", str(Path.home() / "Downloads" / "rede.t425vm"),
+            "Topologia T425 (*.t425vm)",
+        )
+        if path:
+            try:
+                atomic_bytes(Path(path), manifest.encode("ascii"))
+            except OSError as error:
+                QMessageBox.warning(self, "Topologia virtual", str(error))
+                return
+            self.statusBar().showMessage(f"Topologia virtual exportada: {path}")
 
     def show_component_spec(self, name):
 

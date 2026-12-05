@@ -347,6 +347,7 @@ from PySide6.QtCore import QRegularExpression
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import QComboBox, QLineEdit
 
+from rad.components.topology import BOOT_MODES
 from rad.components.transputer_properties import (
     TRANSPUTER_SCHEMA,
 )
@@ -410,11 +411,12 @@ def _transputer_create_editor(self, parent, option, index):
 
         return editor
 
-    if datatype == "enum" and key == "Priority":
+    choices = {"Priority": ("LOW", "HIGH"), "BootMode": BOOT_MODES}
+    if datatype == "enum" and key in choices:
 
         combo = QComboBox(parent)
 
-        combo.addItems(["LOW", "HIGH"])
+        combo.addItems(choices[key])
 
         for attr in (
             "_ovcl_item",
@@ -423,7 +425,7 @@ def _transputer_create_editor(self, parent, option, index):
         ):
             setattr(combo, attr, getattr(editor, attr))
 
-        combo._transputer_priority = True
+        combo._transputer_enum = True
 
         editor.deleteLater()
 
@@ -434,7 +436,7 @@ def _transputer_create_editor(self, parent, option, index):
 
 def _transputer_set_editor_data(self, editor, index):
 
-    if getattr(editor, "_transputer_priority", False):
+    if getattr(editor, "_transputer_enum", False):
 
         from PySide6.QtCore import Qt
 
@@ -459,7 +461,7 @@ def _transputer_commit_editor(
     self, editor, model, index
 ):
 
-    if getattr(editor, "_transputer_priority", False):
+    if getattr(editor, "_transputer_enum", False):
 
         proxy = QLineEdit()
 

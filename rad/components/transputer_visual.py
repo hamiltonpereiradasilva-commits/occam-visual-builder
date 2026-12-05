@@ -1,12 +1,11 @@
 """Transputer design-time representations.
 
-No hardware access, execution, simulated telemetry
-or runtime bindings are implemented in this module.
+The LinkMonitor can display final counters supplied by the execution controller.
 """
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, Signal
 
 from PySide6.QtWidgets import (
     QWidget,
@@ -32,6 +31,10 @@ TRANSPUTER_NONVISUAL_KINDS = (
 )
 
 
+class LinkUSBControl(NonVisualControl):
+    link_event = Signal(dict)
+
+
 def make_constructor(kind):
 
     if kind not in TRANSPUTER_NONVISUAL_KINDS:
@@ -47,7 +50,8 @@ def make_constructor(kind):
             / (kind + ".svg")
         )
 
-        return NonVisualControl(
+        control_class = LinkUSBControl if kind == "LinkUSB" else NonVisualControl
+        return control_class(
             parent,
             kind=kind,
             icon_path=icon,
@@ -197,6 +201,30 @@ class LinkMonitorControl(TelemetryPanel):
                 "ACKCount",
             ),
         )
+        self.set_run_statistics(None)
+
+    def set_run_statistics(self, statistics, scope="Totais da execução"):
+        statistics = statistics or {}
+        values = {
+            field: value if type(value) is int and value >= 0 else None
+            for field, value in (("TXCount", statistics.get("tx")),
+                                 ("RXCount", statistics.get("rx")),
+                                 ("ACKCount", statistics.get("ack")))
+        }
+        self._status = "UNBOUND"
+        if any(value is not None for value in values.values()):
+            self._status = scope
+        self._telemetry = values
+        self.status_label.setText(self._status)
+        for row, value in enumerate(values.values()):
+            self.table.item(row, 1).setText("—" if value is None else str(value))
+
+    @property
+    def backend_status(self):
+        return self._status
+
+    def telemetry(self):
+        return dict(self._telemetry)
 
     def sizeHint(self):
         return QSize(220, 155)
@@ -219,6 +247,23 @@ class CoreDebuggerControl(TelemetryPanel):
                 "MIR",
             ),
         )
+        self.set_registers(None, None)
+
+    def set_registers(self, node, registers, *, debugging=False):
+        self._telemetry = {key: (registers or {}).get(key) for key in self._fields}
+        state = "Depuração" if debugging else "Estado final"
+        self.status_label.setText(f"{state} · {node}" if registers else "UNBOUND")
+        for row, value in enumerate(self._telemetry.values()):
+            item = self.table.item(row, 1)
+            item.setText(value if value is not None else "—")
+            item.setToolTip(value or "")
+
+    @property
+    def backend_status(self):
+        return self.status_label.text()
+
+    def telemetry(self):
+        return dict(self._telemetry)
 
     def sizeHint(self):
         return QSize(240, 235)

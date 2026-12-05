@@ -18,7 +18,7 @@ empty_model["components"] = []
 assert len(REGISTRY) == 71
 covered = tuple(TRANSPUTER_SCHEMA)
 assert len(covered) == 7
-assert sum(len(TRANSPUTER_SCHEMA[kind]) for kind in covered) == 17
+assert sum(len(TRANSPUTER_SCHEMA[kind]) for kind in covered) == 20
 assert sum(len(TRANSPUTER_EVENTS[kind]) for kind in covered) == 6
 
 for kind in covered:
@@ -50,7 +50,7 @@ assert channel["Protocol"] == ("string", "BYTE")
 
 print("OVCL_REGISTRY=71/71 PASS")
 print("TRANSPUTER_SCHEMAS=7/7 PASS")
-print("TRANSPUTER_EDITABLE_PROPERTIES=17/17 PASS")
+print("TRANSPUTER_EDITABLE_PROPERTIES=20/20 PASS")
 print("TRANSPUTER_EVENTS=6/6 PASS")
 print("LEGACY_DEFAULTS_AND_EVENT_PERSISTENCE=7/7 PASS")
 print("PROTOCOL_COLLISION_CONTRACT=PASS")

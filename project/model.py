@@ -36,6 +36,7 @@ class Project:
     extra_libraries: dict = field(default_factory=dict)
     entry_procedure: str = 'hello'
     visual_document: dict | None = None
+    additional_entry_procedures: list[str] = field(default_factory=list)
 
     def __post_init__(self):
         self.path = Path(self.path).resolve()
@@ -45,6 +46,18 @@ class Project:
             self.file(name)
         if self.libraries[:2] != ['hostio.lib', 'convert.lib']:
             raise ValueError('Preserve hostio.lib e convert.lib nessa ordem.')
+        entries = self.additional_entry_procedures
+        if not isinstance(entries, list):
+            raise ValueError('As entradas OCCAM adicionais devem ser uma lista.')
+        if entries:
+            for entry in [self.entry_procedure, *entries]:
+                if not isinstance(entry, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9.]*', entry):
+                    raise ValueError('Nome de procedimento OCCAM inválido.')
+            unit_names = {self.module.lower()}
+            for entry in entries:
+                if entry == self.entry_procedure or entry.lower() in unit_names:
+                    raise ValueError(f'A entrada adicional conflita com outra unidade: {entry}')
+                unit_names.add(entry.lower())
 
     @property
     def root(self): return self.path.parent
@@ -70,6 +83,8 @@ class Project:
                 'name': self.name, 'target': self.target, 'source': self.source,
                 'configuration': self.configuration, 'libraries': self.libraries,
                 'extra_libraries': self.extra_libraries, 'entry_procedure': self.entry_procedure,
+                **({'additional_entry_procedures': self.additional_entry_procedures}
+                   if self.additional_entry_procedures else {}),
                 **({'visual_document': self.visual_document} if self.visual_document else {})}
 
     def save(self): atomic_json(self.path, self.data())
@@ -191,7 +206,8 @@ class Project:
                 q = stage / 'libraries' / lib; q.parent.mkdir(exist_ok=True); shutil.copy2(source, q)
                 extras[lib] = 'libraries/' + lib
             new = Project(stage / self.path.name, name, self.source, self.configuration,
-                          self.target, list(self.libraries), extras, self.entry_procedure, self.visual_document)
+                          self.target, list(self.libraries), extras, self.entry_procedure, self.visual_document,
+                          additional_entry_procedures=list(self.additional_entry_procedures))
             new.save()
             if existed: folder.rmdir()
             os.replace(stage, folder)
@@ -208,6 +224,36 @@ class Project:
         with project_lock(self): transaction(writes, deletes)
         for key, value in data.items():
             if key not in ['format', 'version']: setattr(self, key, value)
+
+    def select_configuration(self, name):
+        candidate = Path(name)
+        if candidate.is_absolute() or ".." in candidate.parts:
+            raise ValueError('Indique um PGM relativo à pasta do projeto.')
+        path = self.file(candidate)
+        if path.suffix.lower() != '.pgm' or path not in self.source_files():
+            raise ValueError('O PGM precisa existir entre os arquivos do projeto.')
+        configuration = path.relative_to(self.root).as_posix()
+        if configuration != self.configuration:
+            self._commit({**self.data(), 'configuration': configuration}, {})
+        return configuration
+
+    def write_generated_configuration(self, name, content):
+        candidate = Path(name)
+        if (candidate.is_absolute() or ".." in candidate.parts
+                or ".ovb" in candidate.parts or candidate.suffix.lower() != ".pgm"):
+            raise ValueError('Informe um caminho .pgm relativo à pasta do projeto.')
+        path = self.root / candidate
+        self.file(candidate)
+        payload = content.encode("utf-8")
+        with project_lock(self):
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise ValueError('Escolha um novo arquivo .pgm.')
+            if path.exists():
+                if path.read_bytes() != payload:
+                    raise ValueError('O PGM já existe com outro conteúdo. Escolha outro nome.')
+            else:
+                atomic_bytes(path, payload)
+        return candidate.as_posix()
 
     def configuration_for(self, new_source, new_entry=None):
         old = Path(self.source).stem

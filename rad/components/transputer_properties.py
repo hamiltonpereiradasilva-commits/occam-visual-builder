@@ -17,8 +17,8 @@ TRANSPUTER_SCHEMA = {'Memory': (('NodeID', 'identifier', 'Node0'),
              ('Link0', 'string', ''),
              ('Link1', 'string', ''),
              ('LinkSpeedMbps', 'integer', 10)),
- 'LinkMonitor': (),
- 'CoreDebugger': ()}
+ 'LinkMonitor': (('NodeID', 'identifier', ''), ('LinkIndex', 'integer', 0)),
+ 'CoreDebugger': (('NodeID', 'identifier', ''),)}
 
 TRANSPUTER_READONLY = {'Memory': (),
  'Process': (),
@@ -43,7 +43,7 @@ TRANSPUTER_EVENTS = {'Memory': (),
 
 import re
 
-from rad.components.topology import TOPOLOGY_READONLY, TOPOLOGY_SCHEMA
+from rad.components.topology import BOOT_MODES, NETWORK_MODES, TOPOLOGY_READONLY, TOPOLOGY_SCHEMA
 
 
 def validate(kind, properties):
@@ -76,7 +76,7 @@ def validate(kind, properties):
             if key in ("SizeBytes", "ClockMHz", "MemoryBytes", "SpeedMbps") and value <= 0:
                 raise ValueError(f"{key}: valor deve ser positivo")
 
-            if key in ("SourceLink", "DestinationLink") and not 0 <= value < 4:
+            if key in ("SourceLink", "DestinationLink", "LinkIndex") and not 0 <= value < 4:
                 raise ValueError(key)
 
         elif datatype == "boolean":
@@ -100,6 +100,14 @@ def validate(kind, properties):
 
                 if value not in ("HIGH", "LOW"):
                     raise ValueError(key)
+
+            elif key == "BootMode":
+                if value not in BOOT_MODES:
+                    raise ValueError("BootMode: use IMAGE, LINK ou PROJECT")
+
+            elif key == "NetworkMode":
+                if not isinstance(value, str) or value not in NETWORK_MODES:
+                    raise ValueError("NetworkMode: use VIRTUAL ou PHYSICAL")
 
             elif value != default:
 

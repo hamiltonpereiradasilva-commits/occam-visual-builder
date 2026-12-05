@@ -1,3 +1,5 @@
+from weakref import WeakKeyDictionary
+
 from rad.inspector.component_delegate import ComponentPropertyDelegate
 from rad.components import additional_properties as additional
 import sys
@@ -1310,16 +1312,17 @@ def _linkusb_update_telemetry(
         if counter is not None and (type(counter) is not int or counter < 0):
             raise ValueError("LinkUSB counters must be non-negative integers")
 
+    readings = getattr(self, "_linkusb_telemetry", None)
+    if readings is None:
+        readings = self._linkusb_telemetry = WeakKeyDictionary()
     if status is None and bytes_sent is None and bytes_received is None:
-        reading = getattr(self, "_linkusb_telemetry", None)
-        if reading is not None and reading[0] is item:
-            self._linkusb_telemetry = None
+        readings.pop(item, None)
     else:
-        self._linkusb_telemetry = (item, {
+        readings[item] = {
             "Status": status if status is not None else "UNBOUND",
             "BytesSent": bytes_sent,
             "BytesReceived": bytes_received,
-        })
+        }
 
     if getattr(self, "current_item", None) is item:
         table = self.properties
@@ -1339,10 +1342,11 @@ AdvancedWindow.update_linkusb_telemetry = _linkusb_update_telemetry
 
 
 def _transputer_readonly_values(item, window=None):
-    reading = getattr(window, "_linkusb_telemetry", None)
-    overrides = reading[1] if reading is not None and reading[0] is item else {}
     kind = getattr(item, "kind", "")
-    if kind == "TransputerNetwork" and window is not None:
+    overrides = {}
+    if kind == "LinkUSB":
+        overrides = getattr(window, "_linkusb_telemetry", {}).get(item, {})
+    elif kind == "TransputerNetwork" and window is not None:
         overrides = {"NodeCount": sum(node.kind in NODE_KINDS for node in window.canvas.items)}
     readonly = TOPOLOGY_READONLY.get(kind, TRANSPUTER_READONLY.get(kind, ()))
 
