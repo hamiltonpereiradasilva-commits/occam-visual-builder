@@ -45,6 +45,14 @@ class PicoBoot(BulkLink):
         if expected is not None and count.value != expected:
             raise OSError(f"Transferência BOOTSEL incompleta: {count.value}/{expected} bytes.")
 
+    def prepare_flash_read(self):
+        # Like picotool, exit execute-in-place before reading external flash.
+        # This changes the boot ROM's flash access mode without writing flash.
+        self.token += 1
+        command = struct.pack("<IIBBHI16x", 0x431FD10B, self.token, 0x06, 0, 0, 0)
+        self.transfer(self.out_endpoint, (c.c_uint8 * len(command)).from_buffer_copy(command), len(command))
+        self.transfer(self.in_endpoint, (c.c_uint8 * 1)(), None)
+
     def read(self, address, length):
         if not (FLASH <= address < address + length <= FLASH_LIMIT):
             raise ValueError("Endereço fora da flash RP2040 de 2 MiB.")
@@ -179,6 +187,12 @@ def main():
                 link.check(link.usb.libusb_set_configuration(link.device, 1), "Configuração BOOTSEL")
             link.check(link.usb.libusb_claim_interface(link.device, interface), "Interface BOOTSEL")
             try:
+                link.prepare_flash_read()
+                header = link.read(FLASH, 512)
+                stack, entry = struct.unpack_from("<2I", header, 256)
+                if not (0x20000000 < stack <= 0x20042000 and FLASH < entry < FLASH_LIMIT and entry & 1):
+                    raise ValueError(f"Cabeçalho RP2040 inválido: MSP=0x{stack:08x}, entrada=0x{entry:08x}.")
+                print(f"RP2040_FLASH_HEADER=PASS MSP=0x{stack:08x} entrada=0x{entry:08x}")
                 if args.match:
                     matches = match_program(link.read, args.match)
                     for path in matches:
