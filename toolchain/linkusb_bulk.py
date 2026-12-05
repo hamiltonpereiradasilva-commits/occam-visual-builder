@@ -252,6 +252,9 @@ class BulkLink:
                 raise OSError(f"Bulk OUT parcial no Link{self.port}: {transferred.value}/{len(chunk)}.")
 
     def wait_for_boot_ack(self, previous_ack, count, offset):
+        return self.wait_for_ack(previous_ack, count, "Boot", offset)
+
+    def wait_for_ack(self, previous_ack, count, phase, offset=0):
         deadline = time.monotonic() + USB_TIMEOUT_MS / 1000
         confirmed = 0
         stall = None
@@ -261,7 +264,8 @@ class BulkLink:
             except B4Unavailable as error:
                 # Retry EP0 only. The byte may already have reached the physical link.
                 if stall is None:
-                    print(f"LINKUSB_BULK_BOOT_B4_RETRY Link{self.port} byte={offset + 1}",
+                    marker = "BOOT_B4_RETRY" if phase == "Boot" else "HOSTIO_B4_RETRY"
+                    print(f"LINKUSB_BULK_{marker} Link{self.port} byte={offset + 1}",
                           file=sys.stderr, flush=True)
                 stall = error
                 time.sleep(0.05)
@@ -273,14 +277,14 @@ class BulkLink:
                 raise
             confirmed = (status["ack_rx"] - previous_ack) & 0xffffffff
             if confirmed > count:
-                raise OSError(f"ACK adicional durante o boot no Link{self.port}, byte {offset + 1}.")
+                raise OSError(f"{phase}: ACK adicional no byte {offset + 1}.")
             if confirmed == count and not (status["tx_queue"] or status["tx_waiting_ack"]):
                 return status["ack_rx"]
             time.sleep(0.005)
         detail = f"o bloco recebeu {confirmed}/{count} ACK"
         if stall is not None:
             detail += "; houve STALL durante a consulta B4"
-        raise TimeoutError(f"Boot no Link{self.port} parou no byte {offset + confirmed + 1}; {detail}.")
+        raise TimeoutError(f"{phase} no Link{self.port} parou no byte {offset + confirmed + 1}; {detail}.")
 
     def write_boot(self, image, *, require_ack=False, block_size=USB_PACKET_SIZE):
         try:
@@ -333,7 +337,7 @@ def append_linkusb_event(report, name, port, **details):
         stream.write(json.dumps({"name": name, "port": port, **details}) + "\n")
 
 
-def serve_console(link, *, streams=None):
+def serve_console(link, *, streams=None, confirm_exit=False):
     if streams is None:
         streams = {1: sys.stdout.buffer, 2: sys.stderr.buffer}
     while True:
@@ -371,7 +375,13 @@ def serve_console(link, *, streams=None):
             status = 141
 
         reply = struct.pack("<H B H x", 4, status, count) if tag in (13, 40) else struct.pack("<H B x", 2, status)
-        link.write(reply)
+        if exit_code is not None and confirm_exit:
+            ack = link.b4_status()["ack_rx"]
+            link.write(reply)
+            link.wait_for_ack(ack, len(reply), "Resposta SP.EXIT")
+            print(f"LINKUSB_BULK_HOSTIO_EXIT_ACK=PASS Link{link.port}", flush=True)
+        else:
+            link.write(reply)
         link.publish("CONNECTED")
         if exit_code is not None:
             return exit_code
@@ -381,9 +391,10 @@ def interrupt(_signum, _frame):
     raise InterruptedError("Run LinkUSB Bulk interrompido.")
 
 
-def report_b4(link):
+def report_b4(link, status=None):
     try:
-        status = link.b4_status()
+        if status is None:
+            status = link.b4_status()
     except (OSError, ValueError) as error:
         print(f"LINKUSB_BULK_B4=UNAVAILABLE — {error}", file=sys.stderr, flush=True)
         return

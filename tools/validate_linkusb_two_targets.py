@@ -28,12 +28,26 @@ def run_hello(link, image, start):
     error = None
     try:
         link.write_boot(image, require_ack=True, block_size=1)
-        code = serve_console(link, streams=streams)
+        code = serve_console(link, streams=streams, confirm_exit=True)
         if code != 0 or b"Hello world..." not in streams[1].getvalue():
             raise ValueError(f"HOSTIO encerrou com código {code} ou sem a saída do Hello.")
     except (OSError, ValueError) as failure:
         error = str(failure)
     return tuple(stream.getvalue() for stream in streams.values()), error
+
+
+def require_initial_state(statuses):
+    for port, status in enumerate(statuses):
+        if not status["started"] or not status["tx_ready"] or any(
+            status[key] for key in ("tx_waiting_ack", "data_pending", "tx_queue", "rx_queue")
+        ):
+            raise ValueError(f"Link{port} com transporte indisponível ou tráfego pendente.")
+    if any(status["usb_out"] or status["usb_in"] for status in statuses):
+        print("LINKUSB_DUAL_REARM=REQUIRED", flush=True)
+        raise ValueError(
+            "LinkUSB ocioso com histórico de tráfego. O boot precisa dos dois T425 em WAIT_CONTROL "
+            "e de um LinkUSB no estado inicial. Desligue e religue as três placas juntas."
+        )
 
 
 def validate(image):
@@ -43,12 +57,11 @@ def validate(image):
         link1.usb, link1.device = link0.usb, link0.device
         link1.check(link1.usb.libusb_claim_interface(link1.device, 1), "Abertura da segunda interface USB")
         try:
-            for link in (link0, link1):
-                status = link.b4_status()
-                if (not status["started"] or status["tx_waiting_ack"] or status["data_pending"]
-                        or status["tx_queue"] or status["rx_queue"]
-                        or status["usb_out"] or status["usb_in"]):
-                    raise ValueError(f"Link{link.port} não está em estado inicial. Desligue e religue as três placas juntas.")
+            links = (link0, link1)
+            initial = [link.b4_status() for link in links]
+            for link, status in zip(links, initial):
+                report_b4(link, status)
+            require_initial_state(initial)
             print("LINKUSB_DUAL_RESET=SKIPPED Link0 Link1", flush=True)
             start = Barrier(2)
             with ThreadPoolExecutor(max_workers=2) as executor:

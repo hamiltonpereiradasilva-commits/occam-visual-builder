@@ -51,6 +51,7 @@ class LinkUSBDualPanel(QWidget):
     def start(self, image):
         self.running = True
         self.cancelled = False
+        self.rearm_required = False
         self.pending.clear()
         self.log.clear()
         self.bridge.setText("LinkUSB Bulk 1209:4250 · abrindo interfaces USB")
@@ -74,6 +75,8 @@ class LinkUSBDualPanel(QWidget):
             self.bridge.setText("LinkUSB conectado · boot simultâneo sem RESET")
             for status in self.status:
                 status.setText("Executando")
+        if line == "LINKUSB_DUAL_REARM=REQUIRED":
+            self.rearm_required = True
         result = re.fullmatch(r"LINKUSB_DUAL_LINK([01])=PASS boot_ack=(\d+) hostio_exit=(\d+)", line)
         if result:
             port, count, code = result.groups()
@@ -94,6 +97,8 @@ class LinkUSBDualPanel(QWidget):
             self.pending.clear()
         passed = code == 0 and exit_status == QProcess.ExitStatus.NormalExit
         result = "dois T425 aprovados" if passed else "execução incompleta · consulte o log"
+        if self.rearm_required:
+            result = "novo boot requer reinicializar as três placas"
         if self.cancelled:
             result = "execução cancelada"
         self.bridge.setText(f"LinkUSB Bulk · {result}")
