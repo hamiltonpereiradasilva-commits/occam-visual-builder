@@ -20,6 +20,7 @@ VID, PID = 0x1209, 0x4250
 ENDPOINTS = ((0x02, 0x86), (0x04, 0x88))
 USB_PACKET_SIZE = 64
 USB_TIMEOUT_MS = 5000
+LIBUSB_ERROR_PIPE = -9
 MAX_HOSTIO_BODY = 1038
 
 
@@ -172,7 +173,7 @@ class BulkLink:
         port = self.port if port is None else port
         data = (c.c_uint8 * 56)()
         result = self.usb.libusb_control_transfer(self.device, 0xC0, 0xB4, 0, port, data, len(data), 1000)
-        if result == -9:  # LIBUSB_ERROR_PIPE on firmware without B4.
+        if result == LIBUSB_ERROR_PIPE:
             raise B4Unavailable(f"Leitura B4 no Link{port}: LIBUSB_ERROR_PIPE")
         self.check(result, "Leitura B4")
         if result != len(data) or bytes(data[:6]) != b"F271\x01" + bytes([port]):
@@ -207,16 +208,33 @@ class BulkLink:
     def wait_for_boot_ack(self, previous_ack, count, offset):
         deadline = time.monotonic() + USB_TIMEOUT_MS / 1000
         confirmed = 0
+        stall = None
         while time.monotonic() < deadline:
-            status = self.b4_status()
+            try:
+                status = self.b4_status()
+            except B4Unavailable as error:
+                # Retry EP0 only. The byte may already have reached the physical link.
+                if stall is None:
+                    print(f"LINKUSB_BULK_BOOT_B4_RETRY Link{self.port} byte={offset + 1}",
+                          file=sys.stderr, flush=True)
+                stall = error
+                time.sleep(0.05)
+                continue
+            except OSError as error:
+                if stall is not None:
+                    raise OSError(f"Leitura B4 falhou após STALL no Link{self.port}, "
+                                  f"byte {offset + 1}: {error}") from error
+                raise
             confirmed = (status["ack_rx"] - previous_ack) & 0xffffffff
             if confirmed > count:
                 raise OSError(f"ACK adicional durante o boot no Link{self.port}, byte {offset + 1}.")
             if confirmed == count and not (status["tx_queue"] or status["tx_waiting_ack"]):
                 return status["ack_rx"]
             time.sleep(0.005)
-        raise TimeoutError(f"Boot no Link{self.port} parou no byte {offset + confirmed + 1}; "
-                           f"o bloco recebeu {confirmed}/{count} ACK.")
+        detail = f"o bloco recebeu {confirmed}/{count} ACK"
+        if stall is not None:
+            detail += "; houve STALL durante a consulta B4"
+        raise TimeoutError(f"Boot no Link{self.port} parou no byte {offset + confirmed + 1}; {detail}.")
 
     def write_boot(self, image):
         try:

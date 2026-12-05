@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication
 from project.model import Project, sha
 from rad.ui.ovcl_window import OVCLWindow
 from toolchain.controller import Controller, StaleImage, State
-from toolchain.linkusb_bulk import BulkLink, USB_BULK, main as bulk_main
+from toolchain.linkusb_bulk import B4Unavailable, BulkLink, USB_BULK, main as bulk_main
 
 
 def validate_b4_counters():
@@ -44,6 +44,20 @@ def validate_b4_counters():
     assert link.port_counters == {
         0: {"tx": 4, "rx": 3, "ack": 4}, 1: {"tx": 0, "rx": 1, "ack": 0}
     }
+
+
+def validate_b4_retry_after_first_byte():
+    link = BulkLink.__new__(BulkLink)
+    link.port = 1
+    link.write = Mock()
+    initial = {"ack_rx": 8, "tx_queue": 0, "tx_waiting_ack": 0}
+    link.b4_status = Mock(side_effect=[
+        initial, B4Unavailable("STALL"), {**initial, "ack_rx": 9},
+        {**initial, "ack_rx": 11},
+    ])
+    with patch("toolchain.linkusb_bulk.time.sleep"):
+        link.write_boot(b"abc")
+    assert [call.args for call in link.write.call_args_list] == [(b"a",), (b"bc",)]
 
 
 def validate_bulk_failure_event():
@@ -132,6 +146,7 @@ def validate_bulk_routing():
 
 def main():
     validate_b4_counters()
+    validate_b4_retry_after_first_byte()
     validate_bulk_failure_event()
     app = QApplication.instance() or QApplication([])
     window = OVCLWindow()
