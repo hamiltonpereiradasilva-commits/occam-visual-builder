@@ -47,7 +47,7 @@ class LinkUSBWindow(QDialog):
         self.process = QProcess(self)
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyReadStandardOutput.connect(self.read_output)
-        self.process.finished.connect(self.finished)
+        self.process.finished.connect(self.process_finished)
         self.process.errorOccurred.connect(self.process_error)
         self.pending = bytearray()
 
@@ -89,7 +89,7 @@ class LinkUSBWindow(QDialog):
             port, stream, message = output.groups()
             self.hostio[int(port)].appendPlainText(message if stream == "stdout" else f"stderr · {message}")
 
-    def finished(self, code, exit_status):
+    def process_finished(self, code, exit_status):
         self.read_output()
         if self.pending:
             self.show_line(self.pending.decode(errors="replace"))
@@ -105,7 +105,7 @@ class LinkUSBWindow(QDialog):
     def process_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
             self.log.appendPlainText(self.process.errorString())
-            self.finished(1, QProcess.ExitStatus.CrashExit)
+            self.process_finished(1, QProcess.ExitStatus.CrashExit)
 
     def closeEvent(self, event):
         if self.process.state() != QProcess.ProcessState.NotRunning:
