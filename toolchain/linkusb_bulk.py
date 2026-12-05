@@ -245,7 +245,7 @@ class BulkLink:
             detail += "; houve STALL durante a consulta B4"
         raise TimeoutError(f"Boot no Link{self.port} parou no byte {offset + confirmed + 1}; {detail}.")
 
-    def write_boot(self, image, *, require_ack=False):
+    def write_boot(self, image, *, require_ack=False, block_size=USB_PACKET_SIZE):
         try:
             status = self.b4_status()
         except B4Unavailable as error:
@@ -262,8 +262,8 @@ class BulkLink:
         self.write(image[:1])
         ack = self.wait_for_boot_ack(ack, 1, 0)
         print("LINKUSB_BULK_FIRST_BYTE_ACK=PASS", flush=True)
-        for offset in range(1, len(image), USB_PACKET_SIZE):
-            chunk = image[offset:offset + USB_PACKET_SIZE]
+        for offset in range(1, len(image), block_size):
+            chunk = image[offset:offset + block_size]
             self.write(chunk)
             ack = self.wait_for_boot_ack(ack, len(chunk), offset)
         print(f"LINKUSB_BULK_BOOT_ACK=PASS bytes={len(image)}", flush=True)
@@ -360,6 +360,9 @@ def main():
     parser.add_argument("--reset-usb", action="store_true", help="reinicializar o adaptador no barramento USB antes da inspeção")
     parser.add_argument("--no-reset", action="store_true",
                         help="enviar o boot sem acionar RESET e exigir ACK físico por B4")
+    parser.add_argument("--boot-block-size", type=int, choices=range(1, USB_PACKET_SIZE + 1),
+                        metavar="1..64", default=USB_PACKET_SIZE,
+                        help="máximo de bytes por bloco de boot após o primeiro byte")
     parser.add_argument("--port", type=int, choices=range(len(ENDPOINTS)), default=0)
     report_path = os.environ.get("T425_LINKUSB_TELEMETRY_FILE")
     report = Path(report_path) if report_path else None
@@ -403,7 +406,7 @@ def main():
                 if report:
                     link.sample_ports(baseline=True)
                 phase = "BOOT"
-                link.write_boot(image, require_ack=args.no_reset)
+                link.write_boot(image, require_ack=args.no_reset, block_size=args.boot_block_size)
                 link.sample_ports()
                 link.publish("CONNECTED")
                 print(f"LINKUSB_BULK_BOOT bytes={len(image)}", flush=True)

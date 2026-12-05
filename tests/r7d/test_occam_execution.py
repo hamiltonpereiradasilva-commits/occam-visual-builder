@@ -65,6 +65,21 @@ def validate_b4_retry_after_first_byte():
     assert [call.args for call in link.write.call_args_list] == [(b"a",), (b"bc",)]
 
 
+def validate_short_boot_blocks():
+    link = BulkLink.__new__(BulkLink)
+    link.write = Mock()
+    link.b4_status = Mock(return_value={"ack_rx": 0, "tx_queue": 0, "tx_waiting_ack": 0})
+    link.wait_for_boot_ack = Mock(side_effect=lambda previous, count, _offset: previous + count)
+    image = bytes(range(74))
+    link.write_boot(image, require_ack=True, block_size=32)
+    assert [call.args[0] for call in link.write.call_args_list] == [
+        image[:1], image[1:33], image[33:65], image[65:],
+    ]
+    assert [call.args for call in link.wait_for_boot_ack.call_args_list] == [
+        (0, 1, 0), (1, 32, 1), (33, 32, 33), (65, 9, 65),
+    ]
+
+
 def validate_boot_without_reset():
     with TemporaryDirectory() as folder:
         image = Path(folder) / "test.btl"
@@ -72,7 +87,7 @@ def validate_boot_without_reset():
         link = Mock()
         with (
             patch.dict(os.environ, {"T425_LINKUSB_TELEMETRY_FILE": ""}),
-            patch.object(sys, "argv", ["linkusb_bulk", "--no-reset", str(image)]),
+            patch.object(sys, "argv", ["linkusb_bulk", "--no-reset", "--boot-block-size", "32", str(image)]),
             patch("toolchain.linkusb_bulk.signal.signal"),
             patch("toolchain.linkusb_bulk.BulkLink") as bulk,
             patch("toolchain.linkusb_bulk.serve_console", return_value=0),
@@ -80,7 +95,7 @@ def validate_boot_without_reset():
             bulk.return_value.__enter__.return_value = link
             assert bulk_main() == 0
         link.reset.assert_not_called()
-        link.write_boot.assert_called_once_with(image.read_bytes(), require_ack=True)
+        link.write_boot.assert_called_once_with(image.read_bytes(), require_ack=True, block_size=32)
 
     link = BulkLink.__new__(BulkLink)
     link.write = Mock()
@@ -182,6 +197,7 @@ def main():
     validate_b4_counters()
     validate_b4_retry_after_first_byte()
     validate_boot_without_reset()
+    validate_short_boot_blocks()
     validate_bulk_failure_event()
     app = QApplication.instance() or QApplication([])
     window = OVCLWindow()
