@@ -74,15 +74,14 @@ class CompactWindow(AdvancedWindow):
             }
         """)
 
-        palette.setMaximumHeight(62)
-        palette.setMinimumHeight(48)
-
         for button in palette.findChildren(QToolButton):
             button.setIconSize(QSize(18, 18))
 
             button.setToolButtonStyle(
                 Qt.ToolButtonStyle.ToolButtonTextBesideIcon
             )
+
+        self.fit_component_palette()
 
         self.workspace.setDocumentMode(True)
 
@@ -127,6 +126,25 @@ class CompactWindow(AdvancedWindow):
 
         # Keep all existing form coordinates unchanged.
         self.workspace.setMinimumHeight(250)
+
+    def fit_component_palette(self):
+        palette = self.component_palette
+        pages = [palette.widget(index) for index in range(palette.count())]
+        for page in pages:
+            page.ensurePolished()
+            if isinstance(page, QScrollArea):
+                page.widget().ensurePolished()
+
+        # Keep room for horizontal scrolling without taking space from the icon row.
+        pane_chrome = palette.sizeHint().height() - max(page.sizeHint().height() for page in pages)
+        row_height = max(
+            page.widget().minimumSizeHint().height()
+            + page.horizontalScrollBar().sizeHint().height()
+            + 2 * page.frameWidth()
+            if isinstance(page, QScrollArea) else page.minimumSizeHint().height()
+            for page in pages
+        )
+        palette.setFixedHeight(max(62, pane_chrome + row_height))
 
     def adjust_docks(self):
 
@@ -195,10 +213,7 @@ def main():
             elif toolbar.windowTitle() == "Designer Tools":
                 assert toolbar.iconSize() == QSize(18, 18)
 
-        assert (
-            window.component_palette.maximumHeight()
-            == 62
-        )
+        assert window.component_palette.minimumHeight() == window.component_palette.maximumHeight()
 
         print("PALETTE_COMPACT=PASS")
 

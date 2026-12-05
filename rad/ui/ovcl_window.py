@@ -7,7 +7,7 @@ from project.model import ROOT
 from rad.components.factory import ComponentFactory
 from rad.components.topology import generate_host_pgm, topology_summary, virtual_topology_manifest
 
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import QPoint, Qt, QSize
 from PySide6.QtGui import QIcon, QAction
 from PySide6.QtWidgets import (
     QApplication, QWidget, QHBoxLayout,
@@ -202,6 +202,7 @@ class OVCLWindow(CompactWindow):
         for name, page in pages:
             palette.addTab(page, name)
 
+        self.fit_component_palette()
         self.catalog_mode = extended
 
         self.statusBar().showMessage(
@@ -382,6 +383,23 @@ install_typography(OVCLWindow)
 
 
 
+def assert_palette_icons_fit(palette):
+    selected = palette.currentIndex()
+    for index in range(palette.count()):
+        palette.setCurrentIndex(index)
+        QApplication.processEvents()
+        page = palette.currentWidget()
+        if not isinstance(page, QScrollArea):
+            continue
+        viewport = page.viewport()
+        for button in page.widget().findChildren(QToolButton):
+            top = button.mapTo(viewport, QPoint()).y()
+            assert top >= 0 and top + button.height() <= viewport.height(), (
+                palette.tabText(index), button.text()
+            )
+    palette.setCurrentIndex(selected)
+
+
 def test_ovcl(window):
 
     assert len(REGISTRY) == 71
@@ -392,7 +410,8 @@ def test_ovcl(window):
     palette = window.component_palette
 
     assert palette.count() == 8
-    assert palette.maximumHeight() == 62
+    assert palette.minimumHeight() == palette.maximumHeight()
+    assert_palette_icons_fit(palette)
 
     for index, category in enumerate(CATEGORIES):
 
@@ -443,6 +462,7 @@ def test_ovcl(window):
         window.original_pages
     )
 
+    assert_palette_icons_fit(palette)
     print("ORIGINAL_PALETTE_RESTORE=PASS")
 
     self_test(window)
