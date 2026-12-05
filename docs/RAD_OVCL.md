@@ -94,10 +94,9 @@ Para a placa **LINKUSB Bulk** (`1209:4250`), selecione
 **Físico — LinkUSB Bulk** ou rode o validador com `--physical-bulk`.
 Esse caminho usa o Link0 para o boot e atende as operações HOSTIO
 de console e encerramento necessárias ao Hello. O LinkMonitor conta
-bytes na interface USB. Com firmware compatível com o relatório B4,
-o Run confirma o ACK físico do primeiro byte e de cada bloco antes de
-enviar o próximo. Sem B4, o envio usa apenas os retornos da interface
-USB.
+bytes na interface USB. O Run Bulk mantém RESET inativo e exige o
+relatório B4 para confirmar o ACK físico do primeiro byte e de cada
+bloco antes de avançar. Na porta Link1, ele envia um byte por vez.
 
 No Mac, o executor de linha de comando do commit `55bde8b` carregou
 3.267 bytes do Hello de INMOS pelo Link0, recebeu `Hello world...` e
@@ -327,15 +326,16 @@ imprimiu `Hello world...`. Os marcadores esperados são
 
 Selecione **Físico — LinkUSB Bulk** e escolha **Execução OCCAM →
 Porta LinkUSB Bulk → Link0/Link1**. Conecte o alvo na porta escolhida
-antes do Run. A seleção inicial é Link0. O backend legado mantém a
-configuração anterior.
+antes do Run com TX e RX cruzados e GND comum. A polarização é
+interna aos GPIOs, sem fio de RESET ou resistores externos. A seleção
+inicial é Link0. O backend legado mantém a configuração anterior.
 
 Configure `LinkIndex` como 0 ou 1 no LinkMonitor e deixe `NodeID` vazio.
 A porta usada no Run mostra os bytes Bulk enviados e recebidos. Com
 firmware F271/B4, o adaptador também fornece o total de ACKs físicos
 recebidos e os contadores USB da outra porta. Os valores B4 são
-diferenças a partir da leitura após RESET e aparecem após o boot e ao
-final da execução. Uma amostra indisponível aparece como **—**.
+diferenças a partir da leitura anterior ao boot e aparecem após o
+boot e ao final da execução. Uma amostra indisponível aparece como **—**.
 
 O componente LinkUSB mostra status e bytes no Inspetor. O backend
 registra `OnConnect` após abrir a interface, `OnReceive` para cada
@@ -350,7 +350,9 @@ Com o transputer conectado ao Link0 no Mac, execute
 `./tools/validate_occam_macos.command --physical-bulk`. Para testar
 o Link1, conecte o transputer nessa porta e execute a variante
 `--physical-bulk-link1`. O teste espera `OVCL_LINKUSB_PHYSICAL=PASS`
-e `OVCL_LINKUSB_EVENTS=PASS`. `OVCL_LINKUSB_B4_PORTS=PASS` confirma
+e `OVCL_LINKUSB_EVENTS=PASS`. `OVCL_LINKUSB_NO_RESET=PASS` confirma
+que o Run pulou o RESET e recebeu ACK pelo boot completo.
+`OVCL_LINKUSB_B4_PORTS=PASS` confirma
 contadores nas duas portas. `OVCL_LINKUSB_B4_PORTS=UNAVAILABLE` indica
 que o firmware não forneceu todas as leituras esperadas. O relatório
 da execução inclui `logs/linkusb.json` e `logs/linkusb.events.jsonl`.

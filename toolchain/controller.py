@@ -262,9 +262,9 @@ class Controller:
             env['T425_LINKUSB_TELEMETRY_FILE'] = str(usb_report)
             if physical == USB_BULK:
                 env['PYTHONPATH'] = str(ROOT)
-                command = [sys.executable, '-m', 'toolchain.linkusb_bulk', *arguments]
+                command = [sys.executable, '-m', 'toolchain.linkusb_bulk', *arguments, '--no-reset']
                 if port:
-                    command.extend(['--port', str(port)])
+                    command.extend(['--port', str(port), '--boot-block-size', '1'])
         self.current_stage = stage
         self.emit('stage', stage=stage, command=command)
         start = time.monotonic()

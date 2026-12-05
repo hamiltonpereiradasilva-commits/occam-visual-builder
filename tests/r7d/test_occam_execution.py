@@ -195,7 +195,10 @@ def validate_bulk_routing():
         )
 
         def start_process(command, **options):
-            assert command == [sys.executable, "-m", "toolchain.linkusb_bulk", image.name, "--port", "1"]
+            assert command == [
+                sys.executable, "-m", "toolchain.linkusb_bulk", image.name,
+                "--no-reset", "--port", "1", "--boot-block-size", "1",
+            ]
             assert options["env"]["T425_VM09_BACKEND"] == USB_BULK
             return popen([sys.executable, "-c", child], **options)
 

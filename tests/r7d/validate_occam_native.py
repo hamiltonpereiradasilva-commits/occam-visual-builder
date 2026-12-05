@@ -314,14 +314,18 @@ def main():
                 app, execution, execution.toolbar_actions["Run"], ("RUN",), 150, report, errors,
             )
             stdout = Path(result["stages"][0]["logs"]["stdout"]["path"])
-            if args.expect_stdout is not None:
-                if args.expect_stdout not in stdout.read_text(errors="replace"):
-                    raise RuntimeError(f"Saída esperada ausente. Veja {stdout}")
+            output = stdout.read_text(errors="replace")
+            if args.expect_stdout is not None and args.expect_stdout not in output:
+                raise RuntimeError(f"Saída esperada ausente. Veja {stdout}")
             if args.physical or args.physical_bulk:
                 if args.physical_bulk and result["stages"][0]["environment"]["T425_VM09_BACKEND"] != "USB_BULK":
                     raise RuntimeError("O Run físico não acionou o backend LinkUSB Bulk.")
                 validate_physical_monitor(monitor.control, result)
                 if args.physical_bulk:
+                    if (f"LINKUSB_BULK_RESET=SKIPPED Link{args.linkusb_port}" not in output.splitlines()
+                            or not re.search(r"^LINKUSB_BULK_BOOT_ACK=PASS bytes=[1-9][0-9]*$", output, re.MULTILINE)):
+                        raise RuntimeError(f"O Run Bulk não confirmou o boot com ACK físico sem RESET. Veja {stdout}")
+                    print("OVCL_LINKUSB_NO_RESET=PASS")
                     validate_bulk_events(entries, peer.control, result, args.linkusb_port)
             else:
                 stderr = Path(result["stages"][0]["logs"]["stderr"]["path"])
