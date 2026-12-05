@@ -40,6 +40,8 @@ def load_libusb():
 
 
 class BulkLink:
+    usb_id = (VID, PID)
+
     def __init__(self, port, report, *, claim_interface=True):
         self.usb = load_libusb()
         pointer, byte, word = c.c_void_p, c.c_uint8, c.c_uint16
@@ -116,9 +118,10 @@ class BulkLink:
     def __enter__(self):
         self.check(self.usb.libusb_init(c.byref(self.context)), "Inicialização USB")
         try:
-            self.device = self.usb.libusb_open_device_with_vid_pid(self.context, VID, PID)
+            self.device = self.usb.libusb_open_device_with_vid_pid(self.context, *self.usb_id)
             if not self.device:
-                raise OSError("Não foi possível abrir o LinkUSB Bulk 1209:4250.")
+                vendor, product = self.usb_id
+                raise OSError(f"Não foi possível abrir o dispositivo USB {vendor:04x}:{product:04x}.")
             if self.claim_interface:
                 if self.usb_configuration() == 0:
                     self.check(self.usb.libusb_set_configuration(self.device, 1), "Seleção da configuração USB 1")
