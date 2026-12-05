@@ -1,0 +1,12 @@
+{
+  "format": "occam-visual-builder",
+  "version": 1,
+  "name": "OCCAM em dois T425",
+  "target": "T425",
+  "source": "network.occ",
+  "configuration": "network.pgm",
+  "libraries": ["hostio.lib", "convert.lib"],
+  "extra_libraries": {},
+  "entry_procedure": "network",
+  "additional_entry_procedures": ["worker"]
+}

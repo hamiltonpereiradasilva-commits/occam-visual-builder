@@ -2,8 +2,9 @@
 from enum import Enum
 from pathlib import Path
 from queue import Queue
-import codecs, datetime, fcntl, json, os, re, subprocess, threading, time, uuid, traceback
-from project.model import RUNTIME, RUNTIME_SHA256, atomic_json, sha
+import codecs, datetime, fcntl, json, os, re, subprocess, sys, threading, time, uuid, traceback
+from project.model import ROOT, RUNTIME, RUNTIME_SHA256, atomic_json, sha
+from toolchain.linkusb_bulk import ENDPOINTS, USB_BULK
 
 class State(str, Enum):
     IDLE = 'IDLE'
@@ -17,6 +18,33 @@ class State(str, Enum):
 
 class ProjectBusy(RuntimeError): pass
 class StaleImage(RuntimeError): pass
+
+def read_linkusb_telemetry(path):
+    try:
+        reading = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(reading, dict):
+        return None
+    sent, received = (reading.get(key) for key in ('bytes_sent', 'bytes_received'))
+    status = reading.get('status', 'UNBOUND')
+    if status not in ('CONNECTED', 'UNBOUND'):
+        return None
+    if not all(type(value) is int and value >= 0 for value in (sent, received)):
+        return None
+    report = {'bytes_sent': sent, 'bytes_received': received, 'status': status, 'report': str(path)}
+    port = reading.get('port')
+    if type(port) is int and 0 <= port < len(ENDPOINTS):
+        report['port'] = port
+    ports = reading.get('ports')
+    if isinstance(ports, dict):
+        report['ports'] = {
+            key: record for key, record in ports.items()
+            if key in {str(index) for index in range(len(ENDPOINTS))}
+            and isinstance(record, dict) and record.keys() == {'tx', 'rx', 'ack'}
+            and all(type(value) is int and value >= 0 for value in record.values())
+        }
+    return report
 
 class Controller:
     def __init__(self, project):
@@ -60,14 +88,14 @@ class Controller:
         if not self.busy: self.set_state(State.IDLE)
         self.persist()
 
-    def _start(self, operation):
+    def _start(self, operation, *, physical=False, port=0):
         if self.busy: raise ProjectBusy('Já há uma execução neste projeto.')
         self.cancel_event.clear()
         self.cancel_requested_utc = None
         self.active_directory = None
         self.started = time.monotonic()
         self.current_stage = ''
-        self.worker = threading.Thread(target=self._execute, args=(operation,), daemon=True)
+        self.worker = threading.Thread(target=self._execute, args=(operation, physical, port), daemon=True)
         self.set_state(State.BUILDING if operation == 'build' else State.RUNNING)
         self.worker.start()
 
@@ -88,14 +116,16 @@ class Controller:
             raise StaleImage('A imagem está desatualizada ou foi alterada. Compile novamente.')
         return image
 
-    def run(self):
+    def run(self, *, physical=False, port=0):
+        if type(port) is not int or not 0 <= port < len(ENDPOINTS) or (port and physical != USB_BULK):
+            raise ValueError("A seleção de porta requer LinkUSB Bulk e uma porta válida.")
         if self.busy: raise ProjectBusy('Já há uma execução neste projeto.')
         try: self.verified_image()
         except Exception:
             self.set_state(State.RUN_FAILED)
             self.persist()
             raise
-        self._start('run')
+        self._start('run', physical=physical, port=port)
 
     def stop(self):
         # The worker terminates only the Popen instance owned by this task.
@@ -124,10 +154,12 @@ class Controller:
             raise ProjectBusy('Outro processo está usando o build deste projeto.')
         return stream
 
-    def _execute(self, operation):
+    def _execute(self, operation, physical=False, port=0):
         lock = None
         run_dir = None
         outcome = {'operation': operation, 'stages': [], 'status': 'FAILED'}
+        if operation == 'run':
+            outcome['physical'] = bool(physical)
         try:
             lock = self._lock()
             fingerprint, identity = self.project.identity()
@@ -147,19 +179,30 @@ class Controller:
                     if sha(target) != identity['inputs'][name]:
                         raise RuntimeError('Entrada mudou durante o snapshot: ' + name)
                 m = self.project.module
+                link_args = ['ILINK.BTL', '/ta', m + '.tah', *self.project.libraries, '/f', 'occama.lnk']
+                primary_entry = ['/me', self.project.entry_procedure] if self.project.additional_entry_procedures else []
                 stages = [
                     ('OC', ['OC.BTL', self.project.source[:-4], '/ta', '/h', '/o', m + '.tah'], m + '.tah', 4800),
                     ('ILIST', ['ILIST.BTL', '/t', '/o', m + '-tah.lst', m + '.tah'], m + '-tah.lst', 900),
-                    ('ILINK', ['ILINK.BTL', '/ta', m + '.tah', *self.project.libraries, '/f', 'occama.lnk', '/o', m + '.cah'], m + '.cah', 900),
+                    ('ILINK', [*link_args, *primary_entry, '/o', m + '.cah'], m + '.cah', 900),
+                ]
+                for entry in self.project.additional_entry_procedures:
+                    artifact = entry + '.cah'
+                    stages.append(('ILINK_' + entry, [*link_args, '/me', entry, '/o', artifact], artifact, 900))
+                stages.extend([
                     ('OCCONF', ['OCCONF.BTL', self.project.configuration, '/o', m + '.cfb'], m + '.cfb', 900),
-                    ('ICOLLECT', ['ICOLLECT.BTL', m + '.cfb', '/o', m + '-new.btl'], m + '-new.btl', 900)]
+                    ('ICOLLECT', ['ICOLLECT.BTL', m + '.cfb', '/o', m + '-new.btl'], m + '-new.btl', 900),
+                ])
             else:
                 image = self.verified_image()
                 work = image.parent
                 stages = [('RUN', [image.name], None, 120)]
             for stage, args, product, timeout in stages:
                 if self.cancel_event.is_set(): raise InterruptedError('Execução cancelada.')
-                result = self._stage(run_dir, stage, args, work, product, timeout)
+                result = self._stage(
+                    run_dir, stage, args, work, product, timeout,
+                    physical=physical if stage == 'RUN' else False, port=port,
+                )
                 outcome['stages'].append(result)
                 atomic_json(run_dir / 'result.json', outcome)
                 if result['cancelled']: raise InterruptedError('Execução cancelada.')
@@ -200,7 +243,7 @@ class Controller:
             self.current_stage = ''
             self.emit('done', result=outcome)
 
-    def _stage(self, directory, stage, arguments, cwd, product, timeout):
+    def _stage(self, directory, stage, arguments, cwd, product, timeout, *, physical=False, port=0):
         if sha(RUNTIME) != RUNTIME_SHA256: raise ValueError('Runtime não aprovado.')
         target = cwd / product if product else None
         if target and target.exists(): raise ValueError('Artefato já existia antes da etapa.')
@@ -212,13 +255,23 @@ class Controller:
                     'DYLD_INSERT_LIBRARIES', 'OCARG', 'ILINKARG', 'OCCONFARG',
                     'ICOLLECTARG', 'ILISTARG', 'ISEARCH']:
             env.pop(key, None)
+        usb_report = None
+        if physical:
+            usb_report = directory / 'logs' / 'linkusb.json'
+            env['T425_VM09_BACKEND'] = USB_BULK if physical == USB_BULK else 'USB_VENDOR'
+            env['T425_LINKUSB_TELEMETRY_FILE'] = str(usb_report)
+            if physical == USB_BULK:
+                env['PYTHONPATH'] = str(ROOT)
+                command = [sys.executable, '-m', 'toolchain.linkusb_bulk', *arguments, '--no-reset']
+                if port:
+                    command.extend(['--port', str(port), '--boot-block-size', '1'])
         self.current_stage = stage
         self.emit('stage', stage=stage, command=command)
         start = time.monotonic()
         result = {'stage': stage, 'command': command, 'cwd': str(cwd),
                   'started_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   'environment': {'IBOARDSIZE': '#400000', 'T425_ISERVER_SPID_PROFILE': 'compat-v14',
-                                  'T425_VM09_BACKEND': 'unset'}, 'timeout_seconds': timeout}
+                                  'T425_VM09_BACKEND': env.get('T425_VM09_BACKEND', 'unset')}, 'timeout_seconds': timeout}
         process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    bufsize=0, start_new_session=True)
@@ -242,7 +295,38 @@ class Controller:
                    for stream, name in [(process.stdout, 'stdout'), (process.stderr, 'stderr')]]
         for reader in readers: reader.start()
         cancelled = timed_out = False
+        last_usb = None
+        usb_events_path = usb_report.with_name('linkusb.events.jsonl') if physical == USB_BULK else None
+        usb_events = []
+        event_offset = 0
+
+        def collect_usb_events():
+            nonlocal event_offset
+            if usb_events_path is None:
+                return
+            try:
+                with usb_events_path.open('rb') as stream:
+                    stream.seek(event_offset)
+                    for line in stream:
+                        if not line.endswith(b'\n'):
+                            break
+                        event_offset += len(line)
+                        try:
+                            entry = json.loads(line)
+                        except ValueError:
+                            continue
+                        usb_events.append(entry)
+                        self.emit('linkusb_event', directory=str(directory), entry=entry)
+            except FileNotFoundError:
+                return
+
         while process.poll() is None:
+            if usb_report is not None:
+                reading = read_linkusb_telemetry(usb_report)
+                if reading is not None and reading != last_usb:
+                    self.emit('linkusb', directory=str(directory), telemetry=reading)
+                    last_usb = reading
+            collect_usb_events()
             cancelled = self.cancel_event.is_set()
             timed_out = time.monotonic() - start > timeout
             if cancelled or timed_out:
@@ -254,14 +338,24 @@ class Controller:
                 break
             time.sleep(.05)
         code = process.wait()
+        collect_usb_events()
+        if usb_events:
+            result['linkusb_events'] = usb_events
         for reader in readers: reader.join()
         stdout = paths['stdout'].read_text(errors='replace')
         stderr = paths['stderr'].read_text(errors='replace')
         finals = re.findall(r'T425SIM_FINAL\s+([^\n]+)', stderr)
         statistics = {k: int(v) for k, v in re.findall(r'(\w+)=(-?[0-9]+)', finals[-1])} if finals else {}
-        success = (code == 0 and not cancelled and not timed_out
-                   and statistics.get('cpu_error') == 0 and statistics.get('iserver_status') == 0
-                   and '(exit with 0)' in stdout)
+        success = code == 0 and not cancelled and not timed_out and '(exit with 0)' in stdout
+        if physical != USB_BULK:
+            success = success and statistics.get('cpu_error') == 0 and statistics.get('iserver_status') == 0
+        if usb_report is not None:
+            reading = read_linkusb_telemetry(usb_report)
+            if reading is not None:
+                result['linkusb'] = reading
+            if reading is None or not (reading['bytes_sent'] and reading['bytes_received']):
+                success = False
+                self.emit('diagnostic', message='A execução não confirmou tráfego físico via LinkUSB.')
         artifacts = []
         if target:
             success = success and target.is_file() and target.stat().st_size > 0

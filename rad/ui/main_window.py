@@ -28,7 +28,11 @@ RAD = Path(__file__).resolve().parents[1]
 ICONS = RAD / "resources/icons"
 
 def icon(name):
-    return QIcon(str(ICONS / (name + ".svg")))
+    filename = name + ".svg"
+    path = ICONS / filename
+    if not path.is_file():
+        path = ICONS / "ovcl" / filename
+    return QIcon(str(path)) if path.is_file() else QIcon()
 
 STANDARD = [
     "Select", "Form", "Button", "Label",
@@ -335,11 +339,13 @@ class MainWindow(QMainWindow):
         self.populate_demo()
 
     def create_menu(self):
+        self.main_menus = {}
         for title in [
             "File", "Edit", "View", "Project",
             "Run", "Component", "Tools", "Help"
         ]:
             menu = self.menuBar().addMenu(title)
+            self.main_menus[title] = menu
             if title == "File":
                 action = menu.addAction("Exit")
                 action.triggered.connect(self.close)
@@ -360,6 +366,7 @@ class MainWindow(QMainWindow):
         )
         self.addToolBar(toolbar)
 
+        self.main_actions = {}
         for name in [
             "New", "Open", "Save",
             "Build", "Run", "Stop", "Options"
@@ -370,6 +377,7 @@ class MainWindow(QMainWindow):
                 name + " — integração pendente"
             )
             toolbar.addAction(action)
+            self.main_actions[name] = action
 
             if name in ("Save", "Stop"):
                 toolbar.addSeparator()
@@ -382,7 +390,7 @@ class MainWindow(QMainWindow):
         )
         toolbar.addWidget(spacer)
 
-        target = QComboBox()
+        target = self.target_selector = QComboBox()
         target.addItem(
             icon("Transputer"),
             "T425-SIM (Transputer)"
@@ -613,6 +621,7 @@ class MainWindow(QMainWindow):
         root = QTreeWidgetItem(
             self.tree, ["RAD Preview"]
         )
+        self.project_node = root
         root.setIcon(0, icon("Open"))
 
         self.form_node = QTreeWidgetItem(
@@ -620,8 +629,8 @@ class MainWindow(QMainWindow):
         )
         self.form_node.setIcon(0, icon("Form"))
 
-        source = QTreeWidgetItem(root, ["main.occ"])
-        source.setIcon(0, icon("New"))
+        self.source_node = QTreeWidgetItem(root, ["main.occ"])
+        self.source_node.setIcon(0, icon("New"))
 
         self.tree.expandAll()
         self.tree.itemClicked.connect(
