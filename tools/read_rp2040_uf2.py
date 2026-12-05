@@ -105,12 +105,73 @@ def encode_uf2(program):
         yield header + payload + bytes(220) + struct.pack("<I", 0x0AB16F30)
 
 
+def uf2_pages(path):
+    data = path.read_bytes()
+    if not data or len(data) % 512:
+        raise ValueError("UF2 inválido.")
+    pages = {}
+    for offset in range(0, len(data), 512):
+        a, b, flags, address, size, _, _, family = struct.unpack_from("<8I", data, offset)
+        end, = struct.unpack_from("<I", data, offset + 508)
+        if (a, b, end) != (0x0A324655, 0x9E5D5157, 0x0AB16F30):
+            raise ValueError("Bloco UF2 inválido.")
+        if flags & 1:
+            continue
+        if (not 0 < size <= 476 or not FLASH <= address < address + size <= FLASH_LIMIT
+                or (flags & 0x2000 and family != 0xE48BFF56) or address in pages):
+            raise ValueError("UF2 fora do mapa de flash RP2040.")
+        pages[address] = data[offset + 32:offset + 32 + size]
+    if FLASH not in pages:
+        raise ValueError("UF2 sem programa no início da flash.")
+    return pages
+
+
+def match_program(read, roots):
+    candidates = []
+    for root in roots:
+        for path in root.rglob("*.uf2") if root.is_dir() else (root,):
+            name = path.name.lower()
+            if "t425" not in name or "linkusb" in name:
+                continue
+            try:
+                candidates.append((path, uf2_pages(path)))
+            except (OSError, ValueError):
+                continue
+    if not candidates:
+        raise ValueError("Nenhum UF2 candidato de T425-SIM encontrado.")
+
+    header = read(FLASH, 512)
+    filtered = [
+        (path, pages) for path, pages in candidates
+        if all(header[address - FLASH:address - FLASH + len(page)] == page
+               for address, page in pages.items() if address + len(page) <= FLASH + len(header))
+    ]
+    if not filtered:
+        raise ValueError(f"Nenhum dos {len(candidates)} UF2 corresponde ao início da flash.")
+
+    length = max(address + len(page) for _, pages in filtered for address, page in pages.items()) - FLASH
+    installed = read(FLASH, length)
+    matches = [path for path, pages in filtered if all(
+        installed[address - FLASH:address - FLASH + len(page)] == page
+        for address, page in pages.items()
+    )]
+    if not matches:
+        raise ValueError(f"Nenhum dos {len(candidates)} UF2 corresponde à flash instalada.")
+    if read(FLASH, length) != installed:
+        raise OSError("As duas leituras do programa divergiram.")
+    return matches
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
+    parser.add_argument("--match", type=Path, nargs="+", metavar="CAMINHO",
+                        help="comparar UF2 locais com a flash, sem gerar um backup")
     args = parser.parse_args()
+    if bool(args.output) == bool(args.match):
+        parser.error("Indique um UF2 de saída ou --match seguido dos caminhos de busca.")
     try:
-        if args.output.suffix.lower() != ".uf2":
+        if args.output and args.output.suffix.lower() != ".uf2":
             raise ValueError("Indique um arquivo de saída .uf2.")
         with PicoBoot() as link:
             interface, link.out_endpoint, link.in_endpoint = link.interface()
@@ -118,6 +179,11 @@ def main():
                 link.check(link.usb.libusb_set_configuration(link.device, 1), "Configuração BOOTSEL")
             link.check(link.usb.libusb_claim_interface(link.device, interface), "Interface BOOTSEL")
             try:
+                if args.match:
+                    matches = match_program(link.read, args.match)
+                    for path in matches:
+                        print(f"RP2040_UF2_MATCH=PASS {sha256(path.read_bytes()).hexdigest()}  {path}")
+                    return
                 length = program_end(link.read) - FLASH
                 program = link.read(FLASH, length)
                 if link.read(FLASH, length) != program:
