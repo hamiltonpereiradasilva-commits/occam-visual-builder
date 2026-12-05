@@ -6,7 +6,8 @@ from project.files import atomic_bytes, transaction, project_lock, filename, log
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / 'toolchain/inmos'
-RUNTIME = ROOT / 'runtime/t425-sim-macos/build/macos/t425-sim'
+MAC_INSTALL = Path(os.environ.get('OVCL_MAC_INSTALL', str(ROOT)))
+RUNTIME = MAC_INSTALL / 'runtime/t425-sim-macos/build/macos/t425-sim'
 RUNTIME_SHA256 = 'e860cb3722c0ffd16dc08396f3326ee6451eb0d37c342c3186c1c6a06d49a220'
 
 def sha(path):
@@ -97,7 +98,8 @@ class Project:
         return cls(Path(path), **data)
 
     @classmethod
-    def create(cls, folder, name='Hello World', source_filename='hello.occ', template='hello'):
+    def create(cls, folder, name='Hello World', source_filename='hello.occ', template='hello',
+               *, imported_source=None, entry_procedure=None):
         folder = directory(str(Path(folder).resolve()))
         name = logical_name(name)
         source_filename = filename(source_filename)
@@ -108,8 +110,10 @@ class Project:
         stage = Path(tempfile.mkdtemp(prefix='.ovb-project-', dir=folder.parent))
         existed = folder.exists()
         try:
-            entry = 'hello' if template == 'hello' else 'main'
-            source = cls.template(template)
+            entry = entry_procedure or ('hello' if template == 'hello' else 'main')
+            if not re.fullmatch(r'[A-Za-z][A-Za-z0-9.]*', entry):
+                raise ValueError('Nome de procedimento OCCAM inválido.')
+            source = cls.template(template) if imported_source is None else imported_source
             config = (ROOT / 'examples/hello/hello.pgm').read_text()
             config = config.replace('#USE "hello.cah"', '#USE "' + Path(source_filename).stem + '.cah"')
             if entry != 'hello': config = config.replace('hello ( fs, ts )', entry + ' ( fs, ts )')
@@ -150,6 +154,10 @@ class Project:
         manifest = json.loads((ASSETS / 'manifest.json').read_text())
         for name, entry in manifest.items():
             p = ASSETS / name
+            if not p.is_file():
+                p = MAC_INSTALL / 'toolchain/inmos' / name
+            if not p.is_file():
+                raise FileNotFoundError(f'Toolchain INMOS ausente: {p}')
             if sha(p) != entry['sha256']:
                 raise ValueError(f'Integridade da toolchain inválida: {name}')
             if name in paths and sha(paths[name]) != sha(p):

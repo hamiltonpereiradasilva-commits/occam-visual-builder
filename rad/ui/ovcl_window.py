@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 
 from project.files import atomic_bytes
-from project.model import Project, ROOT
+from project.model import ROOT
 from rad.components.factory import ComponentFactory
 from rad.components.topology import generate_host_pgm, topology_summary, virtual_topology_manifest
 
@@ -459,7 +459,9 @@ def main():
 
     parser = argparse.ArgumentParser(description="Visual OCCAM Builder 6.0 — OVCL RAD")
     parser.add_argument("--self-test", action="store_true")
-    parser.add_argument("--linkusb-dual-project", type=Path, metavar="PROJECT")
+    launch = parser.add_mutually_exclusive_group()
+    launch.add_argument("--project", type=Path, metavar="FILE")
+    launch.add_argument("--linkusb-dual-project", type=Path, metavar="FILE")
     options = parser.parse_args()
     app = QApplication([sys.argv[0]])
 
@@ -477,14 +479,16 @@ def main():
     window = OVCLWindow()
     window.show()
 
-    if options.linkusb_dual_project is not None:
+    startup_file = options.project or options.linkusb_dual_project
+    if startup_file is not None:
         execution = window.occam_execution
         try:
-            execution.load_project(Project.open(options.linkusb_dual_project))
+            opened = execution.open_input(startup_file)
         except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as error:
             execution.report_error(error)
-            return 1
-        window.target_selector.setCurrentIndex(execution.dual_target)
+        else:
+            if opened and options.linkusb_dual_project is not None:
+                window.target_selector.setCurrentIndex(execution.dual_target)
 
     if options.self_test:
 

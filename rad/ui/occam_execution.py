@@ -59,7 +59,7 @@ class OccamExecution(QObject):
         window.canvas.history_changed.connect(self.refresh_telemetry)
 
         menu = window.menuBar().addMenu("Execução OCCAM")
-        self.open_action = menu.addAction("Abrir projeto OCCAM…", self.open_project)
+        self.open_action = menu.addAction("Abrir fonte ou projeto OCCAM…", self.open_project)
         self.build_action = menu.addAction("Compilar projeto", self.build)
         self.run_action = menu.addAction("Executar projeto", self.run)
         self.stop_action = menu.addAction("Cancelar operação", self.stop)
@@ -87,7 +87,7 @@ class OccamExecution(QObject):
         window.main_menus["Run"].clear()
         for name, label, callback in (
             ("New", "Novo projeto OCCAM", self.new_project),
-            ("Open", "Abrir projeto OCCAM", self.open_project),
+            ("Open", "Abrir fonte ou projeto OCCAM", self.open_project),
             ("Save", "Salvar fonte principal", self.save_source),
         ):
             action = window.main_actions[name]
@@ -110,7 +110,7 @@ class OccamExecution(QObject):
         self.sync_actions()
         self.timer.start()
         window.console.setPlainText(
-            "RAD/OVCL — Abra um projeto no menu Execução OCCAM para compilar ou executar."
+            "RAD/OVCL — Abra um fonte .occ ou um projeto OCCAM para começar."
         )
 
     @property
@@ -153,18 +153,70 @@ class OccamExecution(QObject):
             return False
 
         path, _ = QFileDialog.getOpenFileName(
-            self.window, "Abrir projeto OCCAM", "",
-            "Projetos OCCAM (*.occam.json);;Arquivos JSON (*.json)",
+            self.window, "Abrir fonte ou projeto OCCAM",
+            str(self.controller.project.root if self.controller else Path.home()),
+            "Fonte ou projeto OCCAM (*.occ *.occam.json);;Projetos (*.occam.json);;Fontes (*.occ);;Arquivos JSON (*.json)",
         )
         if not path or not self.can_close():
             return False
 
         try:
-            self.load_project(Project.open(path))
+            return self.open_input(path)
         except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError) as error:
             self.report_error(error)
             return False
 
+    def open_input(self, path):
+        source = Path(path).expanduser().resolve()
+        if source.suffix.lower() != ".occ":
+            self.load_project(Project.open(path))
+            return True
+
+        for folder in source.parents:
+            manifest = folder / "project.occam.json"
+            if manifest.is_file():
+                project = Project.open(manifest)
+                if project.file(project.source) != source:
+                    raise ValueError(
+                        f"O fonte principal de {project.name} é {project.source}. "
+                        "Abra esse fonte ou o manifesto para compilar o projeto."
+                    )
+                self.load_project(project)
+                return True
+
+        data = source.read_bytes()
+        text = data.decode("utf-8")
+        directives = re.findall(
+            r'^\s*#\s*(?:INCLUDE|USE)\b[ \t]*([^\r\n]*)',
+            text, re.MULTILINE | re.IGNORECASE,
+        )
+        bundled = {'"hostio.inc"', '"hostio.lib"', '"convert.lib"'}
+        if any(directive.split("--", 1)[0].strip() not in bundled for directive in directives):
+            raise ValueError(
+                "Este fonte usa arquivos adicionais. Abra o manifesto do projeto "
+                "para carregar o PGM, os includes e as bibliotecas."
+            )
+        match = re.search(r'^PROC\s+([A-Za-z][A-Za-z0-9.]*)\s*\(', text, re.MULTILINE)
+        entry, accepted = QInputDialog.getText(
+            self.window, "Importar fonte OCCAM",
+            "Procedimento de entrada HOSTIO (CHAN OF SP fs, ts)",
+            text=match.group(1) if match else "",
+        )
+        if not accepted:
+            return False
+        if not entry.strip():
+            raise ValueError("Informe o procedimento de entrada HOSTIO.")
+        folder, _ = QFileDialog.getSaveFileName(
+            self.window, "Salvar projeto do fonte OCCAM em uma nova pasta",
+            str(source.parent / f"{source.stem}-projeto"),
+        )
+        if not folder:
+            return False
+        project = Project.create(
+            folder, name=source.stem, source_filename=source.name,
+            imported_source=data, entry_procedure=entry.strip(),
+        )
+        self.load_project(project)
         return True
 
     def load_project(self, project):
@@ -181,7 +233,7 @@ class OccamExecution(QObject):
         self.virtual_links.clear()
         self.update_monitors(None)
         self.console.appendPlainText(f"Projeto OCCAM: {project.name}")
-        self.window.statusBar().showMessage(f"Projeto aberto: {project.name}")
+        self.window.statusBar().showMessage(f"{project.name} · Fonte {project.source} · PGM {project.configuration}")
         self.sync_actions()
 
     def select_source(self, node, _column):
