@@ -65,6 +65,35 @@ def validate_b4_retry_after_first_byte():
     assert [call.args for call in link.write.call_args_list] == [(b"a",), (b"bc",)]
 
 
+def validate_boot_without_reset():
+    with TemporaryDirectory() as folder:
+        image = Path(folder) / "test.btl"
+        image.write_bytes(b"\x02abc")
+        link = Mock()
+        with (
+            patch.dict(os.environ, {"T425_LINKUSB_TELEMETRY_FILE": ""}),
+            patch.object(sys, "argv", ["linkusb_bulk", "--no-reset", str(image)]),
+            patch("toolchain.linkusb_bulk.signal.signal"),
+            patch("toolchain.linkusb_bulk.BulkLink") as bulk,
+            patch("toolchain.linkusb_bulk.serve_console", return_value=0),
+        ):
+            bulk.return_value.__enter__.return_value = link
+            assert bulk_main() == 0
+        link.reset.assert_not_called()
+        link.write_boot.assert_called_once_with(image.read_bytes(), require_ack=True)
+
+    link = BulkLink.__new__(BulkLink)
+    link.write = Mock()
+    link.b4_status = Mock(side_effect=B4Unavailable("STALL"))
+    try:
+        link.write_boot(b"abc", require_ack=True)
+    except B4Unavailable:
+        pass
+    else:
+        raise AssertionError("O modo sem RESET precisa confirmar o ACK por B4.")
+    link.write.assert_not_called()
+
+
 def validate_bulk_failure_event():
     with TemporaryDirectory() as folder:
         report = Path(folder) / "linkusb.json"
@@ -152,6 +181,7 @@ def validate_bulk_routing():
 def main():
     validate_b4_counters()
     validate_b4_retry_after_first_byte()
+    validate_boot_without_reset()
     validate_bulk_failure_event()
     app = QApplication.instance() or QApplication([])
     window = OVCLWindow()

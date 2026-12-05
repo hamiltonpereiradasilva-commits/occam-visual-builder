@@ -245,10 +245,12 @@ class BulkLink:
             detail += "; houve STALL durante a consulta B4"
         raise TimeoutError(f"Boot no Link{self.port} parou no byte {offset + confirmed + 1}; {detail}.")
 
-    def write_boot(self, image):
+    def write_boot(self, image, *, require_ack=False):
         try:
             status = self.b4_status()
         except B4Unavailable as error:
+            if require_ack:
+                raise
             print(f"LINKUSB_BULK_BOOT_ACK=UNAVAILABLE — {error}", file=sys.stderr, flush=True)
             self.write(image)
             return
@@ -356,12 +358,16 @@ def main():
     parser.add_argument("image", type=Path, nargs="?")
     parser.add_argument("--inspect", action="store_true", help="ler B2/B4 sem enviar dados de boot")
     parser.add_argument("--reset-usb", action="store_true", help="reinicializar o adaptador no barramento USB antes da inspeção")
+    parser.add_argument("--no-reset", action="store_true",
+                        help="enviar o boot sem acionar RESET e exigir ACK físico por B4")
     parser.add_argument("--port", type=int, choices=range(len(ENDPOINTS)), default=0)
     report_path = os.environ.get("T425_LINKUSB_TELEMETRY_FILE")
     report = Path(report_path) if report_path else None
     args = parser.parse_args()
     if args.inspect == (args.image is not None):
         parser.error("Use --inspect ou informe uma imagem de boot.")
+    if args.no_reset and args.inspect:
+        parser.error("--no-reset requer uma imagem de boot.")
     if args.reset_usb and not args.inspect:
         parser.error("--reset-usb requer --inspect.")
     signal.signal(signal.SIGTERM, interrupt)
@@ -390,11 +396,14 @@ def main():
             print(f"LINKUSB_BULK_IMAGE bytes={len(image)} sha256={hashlib.sha256(image).hexdigest()}", flush=True)
             phase = "RESET"
             try:
-                link.reset()
+                if args.no_reset:
+                    print(f"LINKUSB_BULK_RESET=SKIPPED Link{args.port}", flush=True)
+                else:
+                    link.reset()
                 if report:
                     link.sample_ports(baseline=True)
                 phase = "BOOT"
-                link.write_boot(image)
+                link.write_boot(image, require_ack=args.no_reset)
                 link.sample_ports()
                 link.publish("CONNECTED")
                 print(f"LINKUSB_BULK_BOOT bytes={len(image)}", flush=True)
