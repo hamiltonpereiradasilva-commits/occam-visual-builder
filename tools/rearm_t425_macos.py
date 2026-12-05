@@ -111,11 +111,14 @@ def flash_reboot(serials):
             targets[serial] = handle
         if targets.keys() != serials:
             raise OSError("Nem todos os T425 selecionados pelo diagnóstico CDC estão acessíveis pelo USB.")
+        results = {}
         for serial, handle in targets.items():
+            # The SDK arms a watchdog without completing the USB status stage.
+            # Darwin can report IO, NO_DEVICE or TIMEOUT as the Pico disappears.
             code = usb.libusb_control_transfer(handle, 0x21, 0x02, 0, 2, None, 0, 1000)
-            # The SDK watchdog can disconnect before the control transfer completes.
-            if code not in (0, -4, -7):
-                raise OSError(f"Reinício USB recusado pelo T425 {serial} ({code}).")
+            results[serial] = code
+            print(f"T425_REARM_USB serial={serial} retorno={code}", flush=True)
+        return results
 
 
 def rearm_two_targets():
@@ -128,8 +131,9 @@ def rearm_two_targets():
            for status in readings.values()):
         raise ValueError("Os dois dispositivos precisam responder com o diagnóstico F271 versão 2.")
     reboot = {serial for serial, status in readings.items() if not wait_control(status)}
-    if reboot:
-        flash_reboot(reboot)
+    if not reboot:
+        return
+    results = flash_reboot(reboot)
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline:
         ports = find_targets()
@@ -141,4 +145,8 @@ def rearm_two_targets():
             except (OSError, termios.error):
                 pass
         time.sleep(0.3)
-    raise TimeoutError("Os dois T425 não confirmaram WAIT_CONTROL após o rearme USB.")
+    details = ", ".join(
+        f"{serial} USB={results.get(serial, 'sem pedido')} boot_state={readings[serial].get('boot_state')}"
+        for serial in targets
+    )
+    raise TimeoutError(f"Os dois T425 não confirmaram WAIT_CONTROL após o rearme USB. Última leitura: {details}.")
