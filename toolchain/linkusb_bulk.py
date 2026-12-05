@@ -117,24 +117,28 @@ class BulkLink:
         return value[0]
 
     def claim_bulk_interface(self):
+        configuration_error = None
         try:
             config = self.usb_configuration()
         except OSError as error:
-            cached = c.c_int()
+            cached = c.c_int(-1)
             code = self.usb.libusb_get_configuration(self.device, c.byref(cached))
-            if code != 0 or cached.value != 1:
-                raise
-            try:
-                self.check(self.usb.libusb_claim_interface(self.device, self.port), "Abertura da interface USB")
-            except OSError as claim_error:
-                raise OSError(f"{error}; {claim_error}") from claim_error
-            print(f"LINKUSB_BULK_USB_CONFIGURATION=CACHED_1 Link{self.port}", flush=True)
-            return
+            if code != 0 or cached.value not in (0, 1):
+                raise OSError(f"{error}; configuração em cache indisponível "
+                              f"(retorno={code}, valor={cached.value}).") from error
+            config = cached.value
+            configuration_error = error
+            print(f"LINKUSB_BULK_USB_CONFIGURATION=CACHED_{config} Link{self.port}", flush=True)
 
-        if config == 0:
-            self.check(self.usb.libusb_set_configuration(self.device, 1), "Seleção da configuração USB 1")
-            print(f"LINKUSB_BULK_USB_CONFIGURATION=1 Link{self.port}", flush=True)
-        self.check(self.usb.libusb_claim_interface(self.device, self.port), "Abertura da interface USB")
+        try:
+            if config == 0:
+                self.check(self.usb.libusb_set_configuration(self.device, 1), "Seleção da configuração USB 1")
+                print(f"LINKUSB_BULK_USB_CONFIGURATION=1 Link{self.port}", flush=True)
+            self.check(self.usb.libusb_claim_interface(self.device, self.port), "Abertura da interface USB")
+        except OSError as error:
+            if configuration_error is not None:
+                raise OSError(f"{configuration_error}; {error}") from error
+            raise
 
     def __enter__(self):
         self.check(self.usb.libusb_init(c.byref(self.context)), "Inicialização USB")

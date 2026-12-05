@@ -138,22 +138,27 @@ def validate_usb_configuration_before_claim():
 
 
 def validate_usb_claim_with_cached_configuration():
-    usb = Mock()
-    usb.libusb_error_name.return_value = b"LIBUSB_ERROR_PIPE"
-    usb.libusb_control_transfer.return_value = -9
-    usb.libusb_claim_interface.return_value = 0
+    for initial in (0, 1):
+        usb = Mock()
+        usb.libusb_error_name.return_value = b"LIBUSB_ERROR_PIPE"
+        usb.libusb_control_transfer.return_value = -9
+        usb.libusb_set_configuration.return_value = 0
+        usb.libusb_claim_interface.return_value = 0
 
-    def cached_configuration(_device, config):
-        c.cast(config, c.POINTER(c.c_int))[0] = 1
-        return 0
+        def cached_configuration(_device, config):
+            c.cast(config, c.POINTER(c.c_int))[0] = initial
+            return 0
 
-    usb.libusb_get_configuration.side_effect = cached_configuration
-    with patch("toolchain.linkusb_bulk.load_libusb", return_value=usb):
-        link = BulkLink(1, None)
-    link.device = 1
-    link.claim_bulk_interface()
-    usb.libusb_claim_interface.assert_called_once_with(1, 1)
-    usb.libusb_set_configuration.assert_not_called()
+        usb.libusb_get_configuration.side_effect = cached_configuration
+        with patch("toolchain.linkusb_bulk.load_libusb", return_value=usb):
+            link = BulkLink(1, None)
+        link.device = 1
+        link.claim_bulk_interface()
+        usb.libusb_claim_interface.assert_called_once_with(1, 1)
+        if initial == 0:
+            usb.libusb_set_configuration.assert_called_once_with(1, 1)
+        else:
+            usb.libusb_set_configuration.assert_not_called()
 
 
 def validate_bulk_failure_event():
